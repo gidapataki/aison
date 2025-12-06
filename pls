@@ -166,7 +166,7 @@ def main():
                                   help="Build and run an executable from the build dir")
     p_run.add_argument(
         "executable",
-        default="example",
+        default="sandbox",
         nargs="?",
         help="Name of the executable in the build dir (default: %(default)s)",
     )

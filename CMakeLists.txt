@@ -22,80 +22,38 @@ set(BUILD_OBJECT_LIBS                 OFF CACHE INTERNAL "")
 
 add_subdirectory(third_party/jsoncpp)
 
-# aison
+# sandbox
 
-add_library(aison INTERFACE)
-target_include_directories(
-  aison INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-                  $<INSTALL_INTERFACE:include>)
-target_link_libraries(aison INTERFACE jsoncpp_static)
-
-if(FALSE)
-  target_compile_options(aison INTERFACE
-    -Wunused-function
-    -Wunused-variable
-    -Wunused-private-field
-    -Wunneeded-internal-declaration
-    -Wunused-template
-  )
-endif()
-
-# example
-
-add_executable(example
-  example/main.cpp
-  example/types.cpp
-  example/feature_encoder.cpp
-  example/feature_introspect.cpp
-  example/feature_variant.cpp
+add_executable(sandbox
+  sandbox/sandbox.cpp
 )
-target_link_libraries(example PRIVATE aison)
 
 # test
 
-option(AISON_BUILD_TESTS "Build Aison tests" ON)
-option(AISON_ENABLE_ASAN "Build with AddressSanitizer" OFF)
-option(AISON_ENABLE_UBSAN "Build with UndefinedBehaviorSanitizer" OFF)
-option(AISON_ENABLE_LSAN "Build with LeakSanitizer (Linux only)" OFF)
+# option(AISON_BUILD_TESTS "Build Aison tests" ON)
+# option(AISON_ENABLE_ASAN "Build with AddressSanitizer" OFF)
+# option(AISON_ENABLE_UBSAN "Build with UndefinedBehaviorSanitizer" OFF)
+# option(AISON_ENABLE_LSAN "Build with LeakSanitizer (Linux only)" OFF)
 
 
-if(AISON_BUILD_TESTS)
-  include(CTest)
-  enable_testing()
+# if(AISON_BUILD_TESTS)
+#   include(CTest)
+#   enable_testing()
 
-  add_executable(aison-test
-      test/main.cpp
-      test/utils.cpp
-      test/types_basic.cpp
-      test/types_variant.cpp
-      test/types_custom.cpp
-      test/types_introspect.cpp
-      test/runtime_asserts.cpp
-      test/runtime_errors.cpp
-  )
+#   if(AISON_ENABLE_ASAN)
+#     target_compile_options(aison-test PRIVATE -fsanitize=address)
+#     target_link_options(aison-test PRIVATE -fsanitize=address)
+#   endif()
 
-  target_include_directories(aison-test PRIVATE
-      ${CMAKE_CURRENT_SOURCE_DIR}/include
-      ${CMAKE_CURRENT_SOURCE_DIR}/third_party/doctest
-  )
+#   if(AISON_ENABLE_UBSAN)
+#     target_compile_options(aison-test PRIVATE -fsanitize=undefined)
+#     target_link_options(aison-test PRIVATE -fsanitize=undefined)
+#   endif()
 
-  target_link_libraries(aison-test PRIVATE aison)
+#   if(AISON_ENABLE_LSAN AND NOT APPLE)
+#     target_compile_options(aison-test PRIVATE -fsanitize=leak)
+#     target_link_options(aison-test PRIVATE -fsanitize=leak)
+#   endif()
 
-  if(AISON_ENABLE_ASAN)
-    target_compile_options(aison-test PRIVATE -fsanitize=address)
-    target_link_options(aison-test PRIVATE -fsanitize=address)
-  endif()
-
-  if(AISON_ENABLE_UBSAN)
-    target_compile_options(aison-test PRIVATE -fsanitize=undefined)
-    target_link_options(aison-test PRIVATE -fsanitize=undefined)
-  endif()
-
-  if(AISON_ENABLE_LSAN AND NOT APPLE)
-    target_compile_options(aison-test PRIVATE -fsanitize=leak)
-    target_link_options(aison-test PRIVATE -fsanitize=leak)
-  endif()
-
-
-  add_test(NAME aison-test COMMAND aison-test)
-endif()
+#   add_test(NAME aison-test COMMAND aison-test)
+# endif()
