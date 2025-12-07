@@ -10,7 +10,9 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <typeinfo>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -80,6 +82,35 @@ struct is_std_vector : std::false_type {};
 template<typename T, typename Alloc>
 struct is_std_vector<std::vector<T, Alloc>> : std::true_type {};
 
+struct MemberKey {
+    std::string bytes;
+
+    bool operator==(const MemberKey& other) const { return bytes == other.bytes; }
+};
+
+struct MemberKeyHash {
+    std::size_t operator()(const MemberKey& key) const { return std::hash<std::string>{}(key.bytes); }
+};
+
+template<typename Member>
+void appendMemberKey(Member member, std::string& out)
+{
+    const auto type_id = getTypeId<Member>();
+    const unsigned char* raw = reinterpret_cast<const unsigned char*>(&member);
+    out.append(reinterpret_cast<const char*>(&type_id), sizeof(type_id));
+    out.push_back('#');
+    out.append(reinterpret_cast<const char*>(raw), sizeof(Member));
+    out.push_back(';');
+}
+
+template<typename... Members>
+MemberKey makeMemberKey(Members... members)
+{
+    MemberKey key;
+    (appendMemberKey(members, key.bytes), ...);
+    return key;
+}
+
 template<typename Obj, typename Member>
 decltype(auto) memberAccess(Obj&& obj, Member member)
 {
@@ -90,6 +121,12 @@ template<typename Obj, typename Member, typename... Rest>
 decltype(auto) memberAccess(Obj&& obj, Member member, Rest... rest)
 {
     return memberAccess(std::forward<Obj>(obj).*member, rest...);
+}
+
+template<typename T>
+std::string typeName()
+{
+    return typeid(T).name();
 }
 
 template<typename Derived>
@@ -132,6 +169,7 @@ struct AdapterResolver {
 template<typename Derived>
 struct ObjectConcept {
     virtual ~ObjectConcept() = default;
+    virtual void validate(std::vector<std::string>& errors, Derived& schema) const = 0;
 };
 
 struct EnumConcept {
@@ -349,6 +387,11 @@ template<typename T, typename Derived>
 class ObjectDef
 {
 public:
+    ObjectDef() = default;
+    explicit ObjectDef(std::string name)
+        : name_(std::move(name))
+    {}
+
     template<typename... Members>
     ObjectDef& add(const char* name, Members... members)
     {
@@ -356,23 +399,27 @@ public:
         static_assert(
             (std::is_member_object_pointer_v<Members> && ...), "Only data members are supported.");
 
+        using Leaf = std::decay_t<decltype(detail::memberAccess(std::declval<T&>(), members...))>;
+
         Field f{};
         f.name = name;
+        f.key = detail::makeMemberKey(members...);
         f.encode = [members...](const T& value, Derived& schema, Json::Value& out) {
             auto&& ref = detail::memberAccess(value, members...);
-            using Leaf = std::decay_t<decltype(ref)>;
             schema.template encodeInto<Leaf>(ref, out);
         };
         f.decode = [members...](const Json::Value& in, T& value, Derived& schema) {
             auto&& ref = detail::memberAccess(value, members...);
-            using Leaf = std::decay_t<decltype(ref)>;
             return schema.template decodeInto<Leaf>(in, ref);
+        };
+        f.validateAdapter = [](Derived& schema, std::vector<std::string>& errors, const std::string& ctx) {
+            schema.template ensureAdapterAvailable<Leaf>(errors, ctx);
         };
         fields_.push_back(std::move(f));
         return *this;
     }
 
-    ObjectDef& addObject(const char* name)
+    ObjectDef& subObject(const char* name)
     {
         nested_.push_back(Nested{});
         auto& entry = nested_.back();
@@ -422,13 +469,60 @@ public:
         return true;
     }
 
+    void validate(std::vector<std::string>& errors, Derived& schema, const std::string& ctx) const
+    {
+        MappingTracker tracker;
+        validateInto(tracker, errors, schema, ctx);
+    }
+
+    const std::string& name() const { return name_; }
+
 private:
     struct Field {
         std::string name;
+        detail::MemberKey key;
         std::function<void(const T&, Derived&, Json::Value&)> encode;
         std::function<bool(const Json::Value&, T&, Derived&)> decode;
+        std::function<void(Derived&, std::vector<std::string>&, const std::string&)> validateAdapter;
     };
 
+    struct MappingTracker {
+        std::unordered_set<std::string> usedKeys;
+        std::unordered_map<detail::MemberKey, std::string, detail::MemberKeyHash> memberOwners;
+    };
+
+    void validateInto(MappingTracker& tracker,
+                      std::vector<std::string>& errors,
+                      Derived& schema,
+                      const std::string& ctx) const
+    {
+        for (const auto& f : fields_) {
+            if (!tracker.usedKeys.insert(f.name).second) {
+                errors.push_back(ctx + ": duplicate key '" + f.name + "'");
+            }
+
+            auto [it, inserted] = tracker.memberOwners.emplace(f.key, f.name);
+            if (!inserted) {
+                errors.push_back(ctx + ": member mapped multiple times ('" + f.name + "' and '" +
+                                 it->second + "')");
+            }
+
+            const std::string nestedCtx = ctx.empty() ? f.name : ctx + "." + f.name;
+            if (f.validateAdapter) {
+                f.validateAdapter(schema, errors, nestedCtx);
+            }
+        }
+
+        for (const auto& n : nested_) {
+            if (!tracker.usedKeys.insert(n.name).second) {
+                errors.push_back(ctx + ": duplicate key '" + n.name + "'");
+            }
+            const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
+            n.def.validateInto(tracker, errors, schema, nestedCtx);
+        }
+    }
+
+    std::string name_;
     std::vector<Field> fields_;
     struct Nested {
         std::string name;
@@ -442,6 +536,13 @@ namespace detail {
 template<typename T, typename Derived>
 struct ObjectHolder : ObjectConcept<Derived> {
     ::aison::ObjectDef<T, Derived> def;
+    std::string name;
+
+    void validate(std::vector<std::string>& errors, Derived& schema) const override
+    {
+        std::string ctx = name.empty() ? detail::typeName<T>() : name;
+        def.validate(errors, schema, ctx);
+    }
 };
 
 }  // namespace detail
@@ -450,6 +551,17 @@ template<typename Derived>
 class SchemaBase
 {
 public:
+    struct ValidationResult {
+        Derived* schema{};
+        std::vector<std::string> errors;
+
+        bool ok() const { return errors.empty(); }
+        explicit operator bool() const { return ok(); }
+
+        Derived* operator->() { return schema; }
+        const Derived* operator->() const { return schema; }
+    };
+
     template<typename T, typename Adapter>
     void useAdapter(Adapter adapter)
     {
@@ -458,23 +570,28 @@ public:
     }
 
     template<typename T>
-    ObjectDef<T, Derived>& object()
+    ObjectDef<T, Derived>& object(std::string name = {})
     {
         const auto id = getTypeId<T>();
         auto it = objects_.find(id);
         if (it == objects_.end()) {
             auto holder = std::make_unique<detail::ObjectHolder<T, Derived>>();
+            holder->name = std::move(name);
             auto* def = &holder->def;
             objects_.emplace(id, std::move(holder));
             installObjectAdapterIfMissing<T>(def);
             return *def;
         }
 
-        return static_cast<detail::ObjectHolder<T, Derived>*>(it->second.get())->def;
+        auto* holder = static_cast<detail::ObjectHolder<T, Derived>*>(it->second.get());
+        if (!name.empty()) {
+            holder->name = std::move(name);
+        }
+        return holder->def;
     }
 
     template<typename T>
-    EnumDef<T>& enumStrings()
+    EnumDef<T>& enumStrings(std::string /*name*/ = {})
     {
         const auto id = getTypeId<T>();
         auto it = enums_.find(id);
@@ -485,6 +602,18 @@ public:
             return *ptr;
         }
         return static_cast<detail::EnumHolder<T>*>(it->second.get())->def;
+    }
+
+    ValidationResult validate()
+    {
+        ValidationResult result;
+        result.schema = &self();
+
+        for (auto& [_, obj] : objects_) {
+            obj->validate(result.errors, self());
+        }
+
+        return result;
     }
 
     template<typename T>
@@ -533,6 +662,16 @@ public:
         auto writer = std::unique_ptr<Json::StreamWriter>(builder.newStreamWriter());
         writer->write(tree, &std::cout);
         std::cout << std::endl;
+    }
+
+    template<typename T>
+    void ensureAdapterAvailable(std::vector<std::string>& errors, const std::string& ctx)
+    {
+        try {
+            (void)this->template adapter<T>();
+        } catch (const std::exception& e) {
+            errors.push_back(ctx + ": " + e.what());
+        }
     }
 
     template<typename T>
