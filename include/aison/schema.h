@@ -7,7 +7,6 @@
 #include <iostream>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -94,7 +93,10 @@ struct MemberKey {
 };
 
 struct MemberKeyHash {
-    std::size_t operator()(const MemberKey& key) const { return std::hash<std::string>{}(key.bytes); }
+    std::size_t operator()(const MemberKey& key) const
+    {
+        return std::hash<std::string>{}(key.bytes);
+    }
 };
 
 template<typename Member>
@@ -147,16 +149,19 @@ struct MappingTracker {
 template<typename Derived>
 struct AdapterConcept {
     virtual ~AdapterConcept() = default;
-    virtual void encode(const void* value,
-                        Json::Value& out,
-                        Derived& schema,
-                        std::vector<std::string>& errors,
-                        const std::string& ctx) const = 0;
-    virtual bool decode(const Json::Value& in,
-                        void* value,
-                        Derived& schema,
-                        std::vector<std::string>& errors,
-                        const std::string& ctx) const = 0;
+    virtual bool isPlaceholder() const { return false; }
+    virtual void encode(
+        const void* value,
+        Json::Value& out,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const = 0;
+    virtual bool decode(
+        const Json::Value& in,
+        void* value,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const = 0;
 };
 
 template<typename Derived, typename T, typename Impl>
@@ -165,25 +170,61 @@ struct AdapterModel : AdapterConcept<Derived> {
         : impl(std::move(impl_in))
     {}
 
-    void encode(const void* value,
-                Json::Value& out,
-                Derived& schema,
-                std::vector<std::string>& errors,
-                const std::string& ctx) const override
+    bool isPlaceholder() const override { return false; }
+    void encode(
+        const void* value,
+        Json::Value& out,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const override
     {
         impl.encode(*static_cast<const T*>(value), out, schema, errors, ctx);
     }
 
-    bool decode(const Json::Value& in,
-                void* value,
-                Derived& schema,
-                std::vector<std::string>& errors,
-                const std::string& ctx) const override
+    bool decode(
+        const Json::Value& in,
+        void* value,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const override
     {
         return impl.decode(in, *static_cast<T*>(value), schema, errors, ctx);
     }
 
     Impl impl;
+};
+
+template<typename Derived>
+struct MissingAdapterModel : AdapterConcept<Derived> {
+    std::string message;
+
+    MissingAdapterModel() = default;
+    explicit MissingAdapterModel(std::string msg)
+        : message(std::move(msg))
+    {}
+
+    bool isPlaceholder() const override { return true; }
+
+    void encode(
+        const void*,
+        Json::Value&,
+        Derived&,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const override
+    {
+        errors.push_back(ctx + ": " + message);
+    }
+
+    bool decode(
+        const Json::Value&,
+        void*,
+        Derived&,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const override
+    {
+        errors.push_back(ctx + ": " + message);
+        return false;
+    }
 };
 
 template<typename Derived, typename T, typename Enable = void>
@@ -223,20 +264,22 @@ template<typename T, typename Derived>
 struct ObjectAdapter {
     ::aison::ObjectDef<T, Derived>* def{};
 
-    void encode(const T& value,
-                Json::Value& out,
-                Derived& schema,
-                std::vector<std::string>& errors,
-                const std::string& ctx) const
+    void encode(
+        const T& value,
+        Json::Value& out,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         out = def->encode(value, schema, errors, ctx);
     }
 
-    bool decode(const Json::Value& in,
-                T& value,
-                Derived& schema,
-                std::vector<std::string>& errors,
-                const std::string& ctx) const
+    bool decode(
+        const Json::Value& in,
+        T& value,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         return def->decode(in, value, schema, errors, ctx);
     }
@@ -245,17 +288,20 @@ struct ObjectAdapter {
 template<typename T>
 struct ValueAdapter {
     template<typename Schema>
-    void encode(const T& value,
-                Json::Value& out,
-                Schema&,
-                std::vector<std::string>&,
-                const std::string&) const
+    void encode(
+        const T& value, Json::Value& out, Schema&, std::vector<std::string>&, const std::string&)
+        const
     {
         out = value;
     }
 
     template<typename Schema>
-    bool decode(const Json::Value& in, T& value, Schema&, std::vector<std::string>& errors, const std::string& ctx) const
+    bool decode(
+        const Json::Value& in,
+        T& value,
+        Schema&,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         if (!in.isIntegral()) {
             errors.push_back(ctx + ": expected integer");
@@ -269,17 +315,20 @@ struct ValueAdapter {
 template<typename T>
 struct FloatingAdapter {
     template<typename Schema>
-    void encode(const T& value,
-                Json::Value& out,
-                Schema&,
-                std::vector<std::string>&,
-                const std::string&) const
+    void encode(
+        const T& value, Json::Value& out, Schema&, std::vector<std::string>&, const std::string&)
+        const
     {
         out = value;
     }
 
     template<typename Schema>
-    bool decode(const Json::Value& in, T& value, Schema&, std::vector<std::string>& errors, const std::string& ctx) const
+    bool decode(
+        const Json::Value& in,
+        T& value,
+        Schema&,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         if (!in.isDouble() && !in.isIntegral()) {
             errors.push_back(ctx + ": expected number");
@@ -292,17 +341,19 @@ struct FloatingAdapter {
 
 struct BoolAdapter {
     template<typename Schema>
-    void encode(bool value,
-                Json::Value& out,
-                Schema&,
-                std::vector<std::string>&,
-                const std::string&) const
+    void encode(
+        bool value, Json::Value& out, Schema&, std::vector<std::string>&, const std::string&) const
     {
         out = value;
     }
 
     template<typename Schema>
-    bool decode(const Json::Value& in, bool& value, Schema&, std::vector<std::string>& errors, const std::string& ctx) const
+    bool decode(
+        const Json::Value& in,
+        bool& value,
+        Schema&,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         if (!in.isBool()) {
             errors.push_back(ctx + ": expected bool");
@@ -315,17 +366,23 @@ struct BoolAdapter {
 
 struct StringAdapter {
     template<typename Schema>
-    void encode(const std::string& value,
-                Json::Value& out,
-                Schema&,
-                std::vector<std::string>&,
-                const std::string&) const
+    void encode(
+        const std::string& value,
+        Json::Value& out,
+        Schema&,
+        std::vector<std::string>&,
+        const std::string&) const
     {
         out = value;
     }
 
     template<typename Schema>
-    bool decode(const Json::Value& in, std::string& value, Schema&, std::vector<std::string>& errors, const std::string& ctx) const
+    bool decode(
+        const Json::Value& in,
+        std::string& value,
+        Schema&,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         if (!in.isString()) {
             errors.push_back(ctx + ": expected string");
@@ -342,11 +399,12 @@ struct EnumAdapter {
     const std::string* name{};
 
     template<typename Schema>
-    void encode(Enum value,
-                Json::Value& out,
-                Schema&,
-                std::vector<std::string>& errors,
-                const std::string& ctx) const
+    void encode(
+        Enum value,
+        Json::Value& out,
+        Schema&,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         if (def && !def->empty()) {
             if (auto name = def->nameFor(value)) {
@@ -364,7 +422,12 @@ struct EnumAdapter {
     }
 
     template<typename Schema>
-    bool decode(const Json::Value& in, Enum& value, Schema&, std::vector<std::string>& errors, const std::string& ctx) const
+    bool decode(
+        const Json::Value& in,
+        Enum& value,
+        Schema&,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         if (def && !def->empty() && in.isString()) {
             if (auto decoded = def->valueFor(in.asString())) {
@@ -394,11 +457,12 @@ struct EnumAdapter {
 template<typename T, typename Allocator>
 struct VectorAdapter {
     template<typename Derived>
-    void encode(const std::vector<T, Allocator>& value,
-                Json::Value& out,
-                Derived& schema,
-                std::vector<std::string>& errors,
-                const std::string& ctx) const
+    void encode(
+        const std::vector<T, Allocator>& value,
+        Json::Value& out,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         out = Json::arrayValue;
         for (std::size_t idx = 0; idx < value.size(); ++idx) {
@@ -410,11 +474,12 @@ struct VectorAdapter {
     }
 
     template<typename Derived>
-    bool decode(const Json::Value& in,
-                std::vector<T, Allocator>& value,
-                Derived& schema,
-                std::vector<std::string>& errors,
-                const std::string& ctx) const
+    bool decode(
+        const Json::Value& in,
+        std::vector<T, Allocator>& value,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         if (!in.isArray()) {
             errors.push_back(ctx + ": expected array");
@@ -492,8 +557,7 @@ struct AdapterResolver<
             schema.template useAdapter<T>(::aison::ArrayAdapter<T, Derived>{arr});
             return;
         }
-
-        throw std::runtime_error("No object mapping registered for this type.");
+        // Leave adapter missing; caller will install a placeholder with an error.
     }
 };
 
@@ -530,23 +594,20 @@ public:
         f.rootKey = detail::makeMemberKey(detail::firstOf(members...));
         f.depth = static_cast<int>(sizeof...(Members));
         f.key = detail::makeMemberKey(members...);
-        f.encode = [members...](const T& value,
-                                Derived& schema,
-                                Json::Value& out,
-                                std::vector<std::string>& errors,
-                                const std::string& ctx) {
+        f.encode = [members...](
+                       const T& value, Derived& schema, Json::Value& out,
+                       std::vector<std::string>& errors, const std::string& ctx) {
             auto&& ref = detail::memberAccess(value, members...);
             schema.template encodeInto<Leaf>(ref, out, errors, ctx);
         };
-        f.decode = [members...](const Json::Value& in,
-                                T& value,
-                                Derived& schema,
-                                std::vector<std::string>& errors,
-                                const std::string& ctx) {
+        f.decode = [members...](
+                       const Json::Value& in, T& value, Derived& schema,
+                       std::vector<std::string>& errors, const std::string& ctx) {
             auto&& ref = detail::memberAccess(value, members...);
             return schema.template decodeInto<Leaf>(in, ref, errors, ctx);
         };
-        f.validateAdapter = [](Derived& schema, std::vector<std::string>& errors, const std::string& ctx) {
+        f.validateAdapter = [](Derived& schema, std::vector<std::string>& errors,
+                               const std::string& ctx) {
             schema.template ensureAdapterAvailable<Leaf>(errors, ctx);
         };
         fields_.push_back(std::move(f));
@@ -578,11 +639,9 @@ public:
         Merge m{};
         m.rootKey = detail::makeMemberKey(member);
         m.depth = 1;
-        m.encode = [member](const T& value,
-                            Derived& schema,
-                            Json::Value& out,
-                            std::vector<std::string>& errors,
-                            const std::string& ctx) {
+        m.encode = [member](
+                       const T& value, Derived& schema, Json::Value& out,
+                       std::vector<std::string>& errors, const std::string& ctx) {
             auto* def = schema.template findObjectDef<MergeType>();
             if (!def) {
                 errors.push_back(ctx + ": no object mapping registered for merged type");
@@ -590,22 +649,20 @@ public:
             }
             def->encodeIntoObject(detail::memberAccess(value, member), schema, out, errors, ctx);
         };
-        m.decode = [member](const Json::Value& in,
-                            T& value,
-                            Derived& schema,
-                            std::vector<std::string>& errors,
-                            const std::string& ctx) {
+        m.decode = [member](
+                       const Json::Value& in, T& value, Derived& schema,
+                       std::vector<std::string>& errors, const std::string& ctx) {
             auto* def = schema.template findObjectDef<MergeType>();
             if (!def) {
                 errors.push_back(ctx + ": no object mapping registered for merged type");
                 return false;
             }
-            return def->decodeFromObject(in, detail::memberAccess(value, member), schema, errors, ctx);
+            return def->decodeFromObject(
+                in, detail::memberAccess(value, member), schema, errors, ctx);
         };
-        m.validate = [member](detail::MappingTracker& tracker,
-                              std::vector<std::string>& errors,
-                              Derived& schema,
-                              const std::string& ctx) {
+        m.validate = [member](
+                         detail::MappingTracker& tracker, std::vector<std::string>& errors,
+                         Derived& schema, const std::string& ctx) {
             auto* def = schema.template findObjectDef<MergeType>();
             if (!def) {
                 errors.push_back(ctx + ": no object mapping registered for merged type");
@@ -624,10 +681,11 @@ public:
         return encode(value, schema, errors, name_);
     }
 
-    Json::Value encode(const T& value,
-                       Derived& schema,
-                       std::vector<std::string>& errors,
-                       const std::string& ctx) const
+    Json::Value encode(
+        const T& value,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         Json::Value out(Json::objectValue);
         for (const auto& f : fields_) {
@@ -652,11 +710,12 @@ public:
         }
         return out;
     }
-    bool decode(const Json::Value& in,
-                T& value,
-                Derived& schema,
-                std::vector<std::string>& errors,
-                const std::string& ctx) const
+    bool decode(
+        const Json::Value& in,
+        T& value,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         if (!in.isObject()) {
             errors.push_back(ctx + ": expected object");
@@ -707,10 +766,11 @@ public:
     const std::string& name() const { return name_; }
     void setName(std::string name) { name_ = std::move(name); }
 
-    void validateInto(detail::MappingTracker& tracker,
-                      std::vector<std::string>& errors,
-                      Derived& schema,
-                      const std::string& ctx) const
+    void validateInto(
+        detail::MappingTracker& tracker,
+        std::vector<std::string>& errors,
+        Derived& schema,
+        const std::string& ctx) const
     {
         for (const auto& f : fields_) {
             if (!tracker.usedKeys.insert(f.name).second) {
@@ -719,8 +779,9 @@ public:
 
             auto [it, inserted] = tracker.memberOwners.emplace(f.key, f.name);
             if (!inserted) {
-                errors.push_back(ctx + ": member mapped multiple times ('" + f.name + "' and '" +
-                                 it->second + "')");
+                errors.push_back(
+                    ctx + ": member mapped multiple times ('" + f.name + "' and '" + it->second +
+                    "')");
             }
 
             const std::string nestedCtx = ctx.empty() ? f.name : ctx + "." + f.name;
@@ -737,8 +798,9 @@ public:
             } else {
                 auto& info = rootIt->second;
                 if ((info.depth == 1 && f.depth > 1) || (info.depth > 1 && f.depth == 1)) {
-                    errors.push_back(ctx + ": conflicting flattening for member used in '" + f.name +
-                                     "' and '" + info.fieldName + "'");
+                    errors.push_back(
+                        ctx + ": conflicting flattening for member used in '" + f.name + "' and '" +
+                        info.fieldName + "'");
                 }
             }
         }
@@ -762,11 +824,12 @@ public:
         }
     }
 
-    void encodeIntoObject(const T& value,
-                          Derived& schema,
-                          Json::Value& out,
-                          std::vector<std::string>& errors,
-                          const std::string& ctx) const
+    void encodeIntoObject(
+        const T& value,
+        Derived& schema,
+        Json::Value& out,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         for (const auto& f : fields_) {
             Json::Value encoded;
@@ -790,11 +853,12 @@ public:
         }
     }
 
-    bool decodeFromObject(const Json::Value& in,
-                          T& value,
-                          Derived& schema,
-                          std::vector<std::string>& errors,
-                          const std::string& ctx) const
+    bool decodeFromObject(
+        const Json::Value& in,
+        T& value,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         if (!in.isObject()) {
             errors.push_back(ctx + ": expected object");
@@ -841,17 +905,14 @@ private:
         detail::MemberKey rootKey;
         int depth = 1;
         detail::MemberKey key;
-        std::function<void(const T&,
-                           Derived&,
-                           Json::Value&,
-                           std::vector<std::string>&,
-                           const std::string&)> encode;
-        std::function<bool(const Json::Value&,
-                           T&,
-                           Derived&,
-                           std::vector<std::string>&,
-                           const std::string&)> decode;
-        std::function<void(Derived&, std::vector<std::string>&, const std::string&)> validateAdapter;
+        std::function<void(
+            const T&, Derived&, Json::Value&, std::vector<std::string>&, const std::string&)>
+            encode;
+        std::function<bool(
+            const Json::Value&, T&, Derived&, std::vector<std::string>&, const std::string&)>
+            decode;
+        std::function<void(Derived&, std::vector<std::string>&, const std::string&)>
+            validateAdapter;
     };
     std::string name_;
     std::vector<Field> fields_;
@@ -868,9 +929,15 @@ private:
     struct Merge {
         detail::MemberKey rootKey;
         int depth = 1;
-        std::function<void(const T&, Derived&, Json::Value&, std::vector<std::string>&, const std::string&)> encode;
-        std::function<bool(const Json::Value&, T&, Derived&, std::vector<std::string>&, const std::string&)> decode;
-        std::function<void(detail::MappingTracker&, std::vector<std::string>&, Derived&, const std::string&)> validate;
+        std::function<void(
+            const T&, Derived&, Json::Value&, std::vector<std::string>&, const std::string&)>
+            encode;
+        std::function<bool(
+            const Json::Value&, T&, Derived&, std::vector<std::string>&, const std::string&)>
+            decode;
+        std::function<void(
+            detail::MappingTracker&, std::vector<std::string>&, Derived&, const std::string&)>
+            validate;
     };
     std::vector<Merge> merges_;
 };
@@ -895,7 +962,8 @@ public:
     ArrayDef& addElement(Members... members)
     {
         static_assert(sizeof...(Members) >= 1, "Must provide at least one member pointer.");
-        static_assert((std::is_member_object_pointer_v<Members> && ...), "Only data members are supported.");
+        static_assert(
+            (std::is_member_object_pointer_v<Members> && ...), "Only data members are supported.");
 
         using Leaf = std::decay_t<decltype(detail::memberAccess(std::declval<T&>(), members...))>;
 
@@ -903,23 +971,20 @@ public:
         el.rootKey = detail::makeMemberKey(detail::firstOf(members...));
         el.depth = static_cast<int>(sizeof...(Members));
         el.key = detail::makeMemberKey(members...);
-        el.encode = [members...](const T& value,
-                                 Derived& schema,
-                                 Json::Value& out,
-                                 std::vector<std::string>& errors,
-                                 const std::string& ctx) {
+        el.encode = [members...](
+                        const T& value, Derived& schema, Json::Value& out,
+                        std::vector<std::string>& errors, const std::string& ctx) {
             auto&& ref = detail::memberAccess(value, members...);
             schema.template encodeInto<Leaf>(ref, out, errors, ctx);
         };
-        el.decode = [members...](const Json::Value& in,
-                                 T& value,
-                                 Derived& schema,
-                                 std::vector<std::string>& errors,
-                                 const std::string& ctx) {
+        el.decode = [members...](
+                        const Json::Value& in, T& value, Derived& schema,
+                        std::vector<std::string>& errors, const std::string& ctx) {
             auto&& ref = detail::memberAccess(value, members...);
             return schema.template decodeInto<Leaf>(in, ref, errors, ctx);
         };
-        el.validateAdapter = [](Derived& schema, std::vector<std::string>& errors, const std::string& ctx) {
+        el.validateAdapter = [](Derived& schema, std::vector<std::string>& errors,
+                                const std::string& ctx) {
             schema.template ensureAdapterAvailable<Leaf>(errors, ctx);
         };
         elements_.push_back(std::move(el));
@@ -950,12 +1015,10 @@ public:
         Merge m{};
         m.parentKey = detail::makeMemberKey(member);
         m.depth = 1;
-        m.encode = [member](const T& value,
-                            Derived& schema,
-                            Json::Value& out,
-                            std::vector<std::string>& errors,
-                            const std::string& ctx,
-                            Json::ArrayIndex& pos) {
+        m.encode = [member](
+                       const T& value, Derived& schema, Json::Value& out,
+                       std::vector<std::string>& errors, const std::string& ctx,
+                       Json::ArrayIndex& pos) {
             auto* def = schema.template findArrayDef<MergeType>();
             if (!def) {
                 errors.push_back(ctx + ": no array mapping registered for merged type");
@@ -968,12 +1031,10 @@ public:
                 ++pos;
             }
         };
-        m.decode = [member](const Json::Value& in,
-                            Json::ArrayIndex start,
-                            T& value,
-                            Derived& schema,
-                            std::vector<std::string>& errors,
-                            const std::string& ctx) -> Json::ArrayIndex {
+        m.decode = [member](
+                       const Json::Value& in, Json::ArrayIndex start, T& value, Derived& schema,
+                       std::vector<std::string>& errors,
+                       const std::string& ctx) -> Json::ArrayIndex {
             auto* def = schema.template findArrayDef<MergeType>();
             if (!def) {
                 errors.push_back(ctx + ": no array mapping registered for merged type");
@@ -988,16 +1049,17 @@ public:
             for (Json::ArrayIndex i = 0; i < span; ++i) {
                 subset.append(in[start + i]);
             }
-            if (!def->decode(subset, detail::memberAccess(value, member), schema, errors, ctx + "[" +
-                                                                            std::to_string(start) + "]")) {
+            if (!def->decode(
+                    subset, detail::memberAccess(value, member), schema, errors,
+                    ctx + "[" + std::to_string(start) + "]"))
+            {
                 return 0;
             }
             return span;
         };
-        m.validate = [member, parentKey = m.parentKey, depth = m.depth](detail::MappingTracker& tracker,
-                                                                        std::vector<std::string>& errors,
-                                                                        Derived& schema,
-                                                                        const std::string& ctx) {
+        m.validate = [member, parentKey = m.parentKey, depth = m.depth](
+                         detail::MappingTracker& tracker, std::vector<std::string>& errors,
+                         Derived& schema, const std::string& ctx) {
             auto* def = schema.template findArrayDef<MergeType>();
             if (!def) {
                 errors.push_back(ctx + ": no array mapping registered for merged type");
@@ -1016,7 +1078,9 @@ public:
             } else {
                 auto& info = rootIt->second;
                 if ((info.depth == 1 && depth > 1) || (info.depth > 1 && depth == 1)) {
-                    errors.push_back(ctx + ": conflicting flattening for merged member and '" + info.fieldName + "'");
+                    errors.push_back(
+                        ctx + ": conflicting flattening for merged member and '" + info.fieldName +
+                        "'");
                 }
             }
             def->validateInto(tracker, errors, schema, ctx);
@@ -1038,77 +1102,81 @@ public:
         Json::ArrayIndex total = 0;
         for (const auto& item : items_) {
             switch (item.kind) {
-            case ItemKind::Element:
-            case ItemKind::Object:
-            case ItemKind::Array:
-                ++total;
-                break;
-            case ItemKind::Merge: {
-                const auto span = merges_[item.index].slotCount(schema);
-                total += span;
-                break;
-            }
+                case ItemKind::Element:
+                case ItemKind::Object:
+                case ItemKind::Array:
+                    ++total;
+                    break;
+                case ItemKind::Merge: {
+                    const auto span = merges_[item.index].slotCount(schema);
+                    total += span;
+                    break;
+                }
             }
         }
         return total;
     }
 
-    void encode(const T& value,
-                Derived& schema,
-                Json::Value& out,
-                std::vector<std::string>& errors,
-                const std::string& ctx) const
+    void encode(
+        const T& value,
+        Derived& schema,
+        Json::Value& out,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         out = Json::arrayValue;
         Json::ArrayIndex pos = 0;
         for (const auto& item : items_) {
             switch (item.kind) {
-            case ItemKind::Element: {
-                Json::Value encoded;
-                const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
-                elements_[item.index].encode(value, schema, encoded, errors, elementCtx);
-                out.append(std::move(encoded));
-                ++pos;
-                break;
-            }
-            case ItemKind::Object: {
-                const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
-                Json::Value encoded = objectElements_[item.index].encode(value, schema, errors, elementCtx);
-                out.append(std::move(encoded));
-                ++pos;
-                break;
-            }
-            case ItemKind::Array: {
-                Json::Value encoded;
-                const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
-                arrayElements_[item.index].encode(value, schema, encoded, errors, elementCtx);
-                out.append(std::move(encoded));
-                ++pos;
-                break;
-            }
-            case ItemKind::Merge: {
-                merges_[item.index].encode(value, schema, out, errors, ctx, pos);
-                break;
-            }
+                case ItemKind::Element: {
+                    Json::Value encoded;
+                    const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
+                    elements_[item.index].encode(value, schema, encoded, errors, elementCtx);
+                    out.append(std::move(encoded));
+                    ++pos;
+                    break;
+                }
+                case ItemKind::Object: {
+                    const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
+                    Json::Value encoded =
+                        objectElements_[item.index].encode(value, schema, errors, elementCtx);
+                    out.append(std::move(encoded));
+                    ++pos;
+                    break;
+                }
+                case ItemKind::Array: {
+                    Json::Value encoded;
+                    const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
+                    arrayElements_[item.index].encode(value, schema, encoded, errors, elementCtx);
+                    out.append(std::move(encoded));
+                    ++pos;
+                    break;
+                }
+                case ItemKind::Merge: {
+                    merges_[item.index].encode(value, schema, out, errors, ctx, pos);
+                    break;
+                }
             }
         }
     }
 
-    bool decode(const Json::Value& in,
-                T& value,
-                Derived& schema,
-                std::vector<std::string>& errors,
-                const std::string& ctx) const
+    bool decode(
+        const Json::Value& in,
+        T& value,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         return decodeRange(in, 0, value, schema, errors, ctx);
     }
 
-    bool decodeRange(const Json::Value& in,
-                     Json::ArrayIndex start,
-                     T& value,
-                     Derived& schema,
-                     std::vector<std::string>& errors,
-                     const std::string& ctx) const
+    bool decodeRange(
+        const Json::Value& in,
+        Json::ArrayIndex start,
+        T& value,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         if (!in.isArray()) {
             errors.push_back(ctx + ": expected array");
@@ -1122,44 +1190,47 @@ public:
         Json::ArrayIndex pos = start;
         for (const auto& item : items_) {
             switch (item.kind) {
-            case ItemKind::Element: {
-                const auto& node = in[pos];
-                const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
-                if (!elements_[item.index].decode(node, value, schema, errors, elementCtx)) {
-                    return false;
+                case ItemKind::Element: {
+                    const auto& node = in[pos];
+                    const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
+                    if (!elements_[item.index].decode(node, value, schema, errors, elementCtx)) {
+                        return false;
+                    }
+                    ++pos;
+                    break;
                 }
-                ++pos;
-                break;
-            }
-            case ItemKind::Object: {
-                const auto& node = in[pos];
-                const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
-                std::vector<std::string> nestedErrors;
-                if (!objectElements_[item.index].decode(node, value, schema, nestedErrors, elementCtx)) {
-                    errors.insert(errors.end(), nestedErrors.begin(), nestedErrors.end());
-                    return false;
+                case ItemKind::Object: {
+                    const auto& node = in[pos];
+                    const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
+                    std::vector<std::string> nestedErrors;
+                    if (!objectElements_[item.index].decode(
+                            node, value, schema, nestedErrors, elementCtx))
+                    {
+                        errors.insert(errors.end(), nestedErrors.begin(), nestedErrors.end());
+                        return false;
+                    }
+                    ++pos;
+                    break;
                 }
-                ++pos;
-                break;
-            }
-            case ItemKind::Array: {
-                const auto& node = in[pos];
-                const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
-                if (!arrayElements_[item.index].decode(node, value, schema, errors, elementCtx)) {
-                    return false;
+                case ItemKind::Array: {
+                    const auto& node = in[pos];
+                    const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
+                    if (!arrayElements_[item.index].decode(node, value, schema, errors, elementCtx))
+                    {
+                        return false;
+                    }
+                    ++pos;
+                    break;
                 }
-                ++pos;
-                break;
-            }
-            case ItemKind::Merge: {
-                const auto consumed =
-                    merges_[item.index].decode(in, pos, value, schema, errors, ctx + "[" + std::to_string(pos) + "]");
-                if (consumed == 0) {
-                    return false;
+                case ItemKind::Merge: {
+                    const auto consumed = merges_[item.index].decode(
+                        in, pos, value, schema, errors, ctx + "[" + std::to_string(pos) + "]");
+                    if (consumed == 0) {
+                        return false;
+                    }
+                    pos += consumed;
+                    break;
                 }
-                pos += consumed;
-                break;
-            }
             }
         }
         return true;
@@ -1171,61 +1242,67 @@ public:
         validateInto(tracker, errors, schema, ctx);
     }
 
-    void validateInto(detail::MappingTracker& tracker,
-                      std::vector<std::string>& errors,
-                      Derived& schema,
-                      const std::string& ctx) const
+    void validateInto(
+        detail::MappingTracker& tracker,
+        std::vector<std::string>& errors,
+        Derived& schema,
+        const std::string& ctx) const
     {
         Json::ArrayIndex position = 0;
         for (const auto& item : items_) {
             switch (item.kind) {
-            case ItemKind::Element: {
-                const auto& el = elements_[item.index];
-                auto [it, inserted] = tracker.memberOwners.emplace(el.key, "#" + std::to_string(position));
-                if (!inserted) {
-                    errors.push_back(ctx + ": member mapped multiple times (indexes " +
-                                     std::to_string(position) + " and " + it->second + ")");
-                }
-
-                if (el.validateAdapter) {
-                    const std::string elementCtx = ctx + "[" + std::to_string(position) + "]";
-                    el.validateAdapter(schema, errors, elementCtx);
-                }
-
-                auto rootIt = tracker.rootDepths.find(el.rootKey);
-                if (rootIt == tracker.rootDepths.end()) {
-                    typename detail::MappingTracker::RootInfo info;
-                    info.depth = el.depth;
-                    info.fieldName = "#" + std::to_string(position);
-                    tracker.rootDepths.emplace(el.rootKey, std::move(info));
-                } else {
-                    auto& info = rootIt->second;
-                    if ((info.depth == 1 && el.depth > 1) || (info.depth > 1 && el.depth == 1)) {
-                        errors.push_back(ctx + ": conflicting flattening for member used at indexes " +
-                                         info.fieldName + " and #" + std::to_string(position));
+                case ItemKind::Element: {
+                    const auto& el = elements_[item.index];
+                    auto [it, inserted] =
+                        tracker.memberOwners.emplace(el.key, "#" + std::to_string(position));
+                    if (!inserted) {
+                        errors.push_back(
+                            ctx + ": member mapped multiple times (indexes " +
+                            std::to_string(position) + " and " + it->second + ")");
                     }
+
+                    if (el.validateAdapter) {
+                        const std::string elementCtx = ctx + "[" + std::to_string(position) + "]";
+                        el.validateAdapter(schema, errors, elementCtx);
+                    }
+
+                    auto rootIt = tracker.rootDepths.find(el.rootKey);
+                    if (rootIt == tracker.rootDepths.end()) {
+                        typename detail::MappingTracker::RootInfo info;
+                        info.depth = el.depth;
+                        info.fieldName = "#" + std::to_string(position);
+                        tracker.rootDepths.emplace(el.rootKey, std::move(info));
+                    } else {
+                        auto& info = rootIt->second;
+                        if ((info.depth == 1 && el.depth > 1) || (info.depth > 1 && el.depth == 1))
+                        {
+                            errors.push_back(
+                                ctx + ": conflicting flattening for member used at indexes " +
+                                info.fieldName + " and #" + std::to_string(position));
+                        }
+                    }
+                    ++position;
+                    break;
                 }
-                ++position;
-                break;
-            }
-            case ItemKind::Object: {
-                const std::string nestedCtx = ctx + "[" + std::to_string(position) + "]";
-                objectElements_[item.index].validateInto(tracker, errors, schema, nestedCtx);
-                ++position;
-                break;
-            }
-            case ItemKind::Array: {
-                const std::string nestedCtx = ctx + "[" + std::to_string(position) + "]";
-                arrayElements_[item.index].validateInto(tracker, errors, schema, nestedCtx);
-                ++position;
-                break;
-            }
-            case ItemKind::Merge: {
-                const auto span = merges_[item.index].slotCount(schema);
-                merges_[item.index].validate(tracker, errors, schema, ctx + "[" + std::to_string(position) + "]");
-                position += span;
-                break;
-            }
+                case ItemKind::Object: {
+                    const std::string nestedCtx = ctx + "[" + std::to_string(position) + "]";
+                    objectElements_[item.index].validateInto(tracker, errors, schema, nestedCtx);
+                    ++position;
+                    break;
+                }
+                case ItemKind::Array: {
+                    const std::string nestedCtx = ctx + "[" + std::to_string(position) + "]";
+                    arrayElements_[item.index].validateInto(tracker, errors, schema, nestedCtx);
+                    ++position;
+                    break;
+                }
+                case ItemKind::Merge: {
+                    const auto span = merges_[item.index].slotCount(schema);
+                    merges_[item.index].validate(
+                        tracker, errors, schema, ctx + "[" + std::to_string(position) + "]");
+                    position += span;
+                    break;
+                }
             }
         }
     }
@@ -1238,9 +1315,14 @@ private:
         detail::MemberKey rootKey;
         int depth = 1;
         detail::MemberKey key;
-        std::function<void(const T&, Derived&, Json::Value&, std::vector<std::string>&, const std::string&)> encode;
-        std::function<bool(const Json::Value&, T&, Derived&, std::vector<std::string>&, const std::string&)> decode;
-        std::function<void(Derived&, std::vector<std::string>&, const std::string&)> validateAdapter;
+        std::function<void(
+            const T&, Derived&, Json::Value&, std::vector<std::string>&, const std::string&)>
+            encode;
+        std::function<bool(
+            const Json::Value&, T&, Derived&, std::vector<std::string>&, const std::string&)>
+            decode;
+        std::function<void(Derived&, std::vector<std::string>&, const std::string&)>
+            validateAdapter;
     };
 
     std::string name_;
@@ -1251,19 +1333,25 @@ private:
     struct Merge {
         detail::MemberKey parentKey;
         int depth = 1;
-        std::function<void(const T&,
-                           Derived&,
-                           Json::Value&,
-                           std::vector<std::string>&,
-                           const std::string&,
-                           Json::ArrayIndex&)> encode;
-        std::function<Json::ArrayIndex(const Json::Value&,
-                                       Json::ArrayIndex,
-                                       T&,
-                                       Derived&,
-                                       std::vector<std::string>&,
-                                       const std::string&)> decode;
-        std::function<void(detail::MappingTracker&, std::vector<std::string>&, Derived&, const std::string&)> validate;
+        std::function<void(
+            const T&,
+            Derived&,
+            Json::Value&,
+            std::vector<std::string>&,
+            const std::string&,
+            Json::ArrayIndex&)>
+            encode;
+        std::function<Json::ArrayIndex(
+            const Json::Value&,
+            Json::ArrayIndex,
+            T&,
+            Derived&,
+            std::vector<std::string>&,
+            const std::string&)>
+            decode;
+        std::function<void(
+            detail::MappingTracker&, std::vector<std::string>&, Derived&, const std::string&)>
+            validate;
         std::function<Json::ArrayIndex(Derived&)> slotCount;
     };
     std::vector<Merge> merges_;
@@ -1273,20 +1361,22 @@ template<typename T, typename Derived>
 struct ArrayAdapter {
     ::aison::ArrayDef<T, Derived>* def{};
 
-    void encode(const T& value,
-                Json::Value& out,
-                Derived& schema,
-                std::vector<std::string>& errors,
-                const std::string& ctx) const
+    void encode(
+        const T& value,
+        Json::Value& out,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         def->encode(value, schema, out, errors, ctx);
     }
 
-    bool decode(const Json::Value& in,
-                T& value,
-                Derived& schema,
-                std::vector<std::string>& errors,
-                const std::string& ctx) const
+    bool decode(
+        const Json::Value& in,
+        T& value,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         return def->decode(in, value, schema, errors, ctx);
     }
@@ -1305,11 +1395,12 @@ struct ObjectHolder : ObjectConcept<Derived> {
         def.validate(errors, schema, ctx);
     }
 
-    bool decode(const Json::Value& in,
-                void* value,
-                Derived& schema,
-                std::vector<std::string>& errors,
-                const std::string& ctx) const
+    bool decode(
+        const Json::Value& in,
+        void* value,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         return def.decode(in, *static_cast<T*>(value), schema, errors, ctx);
     }
@@ -1465,10 +1556,8 @@ public:
     }
 
     template<typename T>
-    void encodeInto(const T& value,
-                    Json::Value& out,
-                    std::vector<std::string>& errors,
-                    const std::string& ctx)
+    void encodeInto(
+        const T& value, Json::Value& out, std::vector<std::string>& errors, const std::string& ctx)
     {
         if (auto* def = findObjectDef<T>()) {
             out = def->encode(value, self(), errors, ctx);
@@ -1485,10 +1574,8 @@ public:
     }
 
     template<typename T>
-    bool decodeInto(const Json::Value& in,
-                    T& value,
-                    std::vector<std::string>& errors,
-                    const std::string& ctx)
+    bool decodeInto(
+        const Json::Value& in, T& value, std::vector<std::string>& errors, const std::string& ctx)
     {
         if (auto* def = findObjectDef<T>()) {
             return def->decode(in, value, self(), errors, ctx);
@@ -1517,13 +1604,24 @@ public:
     }
 
     template<typename T>
-    void ensureAdapterAvailable(std::vector<std::string>& errors, const std::string& ctx)
+    bool ensureAdapterAvailable(std::vector<std::string>& errors, const std::string& ctx)
     {
-        try {
-            (void)this->template adapter<T>();
-        } catch (const std::exception& e) {
-            errors.push_back(ctx + ": " + e.what());
+        const auto id = getTypeId<T>();
+        if (adapters_.find(id) == adapters_.end()) {
+            detail::AdapterResolver<Derived, T>::install(self());
         }
+        auto it = adapters_.find(id);
+        if (it == adapters_.end()) {
+            adapters_[id] = std::make_unique<detail::MissingAdapterModel<Derived>>(
+                "no adapter registered for this type");
+            errors.push_back(ctx + ": no adapter registered for type");
+            return false;
+        }
+        if (it->second->isPlaceholder()) {
+            errors.push_back(ctx + ": no adapter registered for type");
+            return false;
+        }
+        return true;
     }
 
     template<typename T>
@@ -1536,7 +1634,9 @@ public:
             it = adapters_.find(id);
         }
         if (it == adapters_.end()) {
-            throw std::runtime_error("Adapter resolution failed for requested type.");
+            adapters_[id] = std::make_unique<detail::MissingAdapterModel<Derived>>(
+                "no adapter registered for this type");
+            it = adapters_.find(id);
         }
         return *it->second;
     }

@@ -47,7 +47,6 @@ int main()
     bar.add("x", &Data::Bar::x);
     bar.add("y", &Data::Bar::y);
 
-    // Enums can be mapped to strings; falls back to integer encoding when no mapping is present.
     auto& mode = schema.enumString<Mode>("Mode");
     mode.add("dark", Mode::kDark);
     mode.add("light", Mode::kLight);
