@@ -13,6 +13,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include <variant>
 
 namespace aison {
 
@@ -36,6 +37,23 @@ class ArrayDef;
 
 template<typename T, typename Derived>
 struct ArrayAdapter;
+
+template<typename Variant>
+struct VariantTag {
+    Variant* var{};
+};
+
+template<typename Variant>
+VariantTag<Variant> discriminator(Variant& v)
+{
+    return VariantTag<Variant>{&v};
+}
+
+template<typename Variant>
+VariantTag<Variant> discriminator(const Variant& v)
+{
+    return VariantTag<Variant>{const_cast<Variant*>(&v)};
+}
 
 template<typename Enum>
 class EnumDef
@@ -73,6 +91,92 @@ public:
 
 private:
     std::vector<std::pair<std::string, Enum>> entries_;
+};
+
+template<typename Variant>
+class VariantDef
+{
+public:
+    VariantDef& setName(std::string n)
+    {
+        name_ = std::move(n);
+        return *this;
+    }
+
+    template<typename Alt>
+    VariantDef& add(std::string tag)
+    {
+        Entry e;
+        e.id = getTypeId<Alt>();
+        e.tag = std::move(tag);
+        e.assignDefault = [](Variant& v) { v = Alt{}; };
+        entries_.push_back(std::move(e));
+        return *this;
+    }
+
+    std::optional<std::string> tagFor(const Variant& v) const
+    {
+        std::optional<std::string> result;
+        std::visit(
+            [this, &result](const auto& alt) {
+                using Alt = std::decay_t<decltype(alt)>;
+                const auto id = getTypeId<Alt>();
+                for (const auto& entry : entries_) {
+                    if (entry.id == id) {
+                        result = entry.tag;
+                        break;
+                    }
+                }
+            },
+            v);
+        return result;
+    }
+
+    template<typename Alt>
+    std::optional<std::string> tagForType() const
+    {
+        const auto id = getTypeId<Alt>();
+        for (const auto& entry : entries_) {
+            if (entry.id == id) {
+                return entry.tag;
+            }
+        }
+        return std::nullopt;
+    }
+
+    bool containsTag(const std::string& tag) const
+    {
+        for (const auto& entry : entries_) {
+            if (entry.tag == tag) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool constructByTag(const std::string& tag, Variant& out) const
+    {
+        for (const auto& entry : entries_) {
+            if (entry.tag == tag) {
+                entry.assignDefault(out);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool empty() const { return entries_.empty(); }
+    const std::string& name() const { return name_; }
+
+private:
+    struct Entry {
+        TypeId id{};
+        std::string tag;
+        std::function<void(Variant&)> assignDefault;
+    };
+
+    std::vector<Entry> entries_;
+    std::string name_;
 };
 
 namespace detail {
@@ -121,13 +225,17 @@ MemberKey makeMemberKey(Members... members)
 template<typename Obj, typename Member>
 decltype(auto) memberAccess(Obj&& obj, Member member)
 {
-    return std::forward<Obj>(obj).*member;
+    if constexpr (std::is_member_object_pointer_v<Member>) {
+        return std::forward<Obj>(obj).*member;
+    } else {
+        return std::invoke(member, std::forward<Obj>(obj));
+    }
 }
 
 template<typename Obj, typename Member, typename... Rest>
 decltype(auto) memberAccess(Obj&& obj, Member member, Rest... rest)
 {
-    return memberAccess(std::forward<Obj>(obj).*member, rest...);
+    return memberAccess(detail::memberAccess(std::forward<Obj>(obj), member), rest...);
 }
 
 template<typename First, typename... Rest>
@@ -254,9 +362,19 @@ struct EnumConcept {
     virtual ~EnumConcept() = default;
 };
 
+struct VariantConcept {
+    virtual ~VariantConcept() = default;
+};
+
 template<typename Enum>
 struct EnumHolder : EnumConcept {
     EnumDef<Enum> def;
+    std::string name;
+};
+
+template<typename Variant>
+struct VariantHolder : VariantConcept {
+    VariantDef<Variant> def;
     std::string name;
 };
 
@@ -389,6 +507,60 @@ struct StringAdapter {
             return false;
         }
         value = in.asString();
+        return true;
+    }
+};
+
+template<typename Variant>
+struct VariantTagAdapter {
+    template<typename Schema>
+    void encode(const VariantTag<Variant>& tag,
+                Json::Value& out,
+                Schema& schema,
+                std::vector<std::string>& errors,
+                const std::string& ctx) const
+    {
+        if (!tag.var) {
+            errors.push_back(ctx + ": null variant pointer");
+            return;
+        }
+        auto* holder = schema.template findVariantHolder<Variant>();
+        if (!holder || holder->def.empty()) {
+            errors.push_back(ctx + ": no variant mapping registered for this type");
+            return;
+        }
+        if (auto mapped = holder->def.tagFor(*tag.var)) {
+            out = *mapped;
+        } else {
+            errors.push_back(ctx + ": active alternative not registered for this variant");
+        }
+    }
+
+    template<typename Schema>
+    bool decode(const Json::Value& in,
+                VariantTag<Variant> tag,
+                Schema& schema,
+                std::vector<std::string>& errors,
+                const std::string& ctx) const
+    {
+        if (!tag.var) {
+            errors.push_back(ctx + ": null variant pointer");
+            return false;
+        }
+        if (!in.isString()) {
+            errors.push_back(ctx + ": expected variant tag as string");
+            return false;
+        }
+        auto* holder = schema.template findVariantHolder<Variant>();
+        if (!holder || holder->def.empty()) {
+            errors.push_back(ctx + ": no variant mapping registered for this type");
+            return false;
+        }
+        const auto& name = in.asString();
+        if (!holder->def.constructByTag(name, *tag.var)) {
+            errors.push_back(ctx + ": unknown variant tag '" + name + "'");
+            return false;
+        }
         return true;
     }
 };
@@ -558,6 +730,14 @@ struct AdapterResolver<
             return;
         }
         // Leave adapter missing; caller will install a placeholder with an error.
+    }
+};
+
+template<typename Derived, typename Variant>
+struct AdapterResolver<Derived, VariantTag<Variant>, void> {
+    static void install(Derived& schema)
+    {
+        schema.template useAdapter<VariantTag<Variant>>(VariantTagAdapter<Variant>{});
     }
 };
 
@@ -1512,6 +1692,25 @@ public:
         return holderPtr->def;
     }
 
+    template<typename T>
+    VariantDef<T>& variant(std::string name)
+    {
+        const auto id = getTypeId<T>();
+        auto it = variants_.find(id);
+        if (it == variants_.end()) {
+            auto holder = std::make_unique<detail::VariantHolder<T>>();
+            holder->name = std::move(name);
+            auto* ptr = &holder->def;
+            variants_.emplace(id, std::move(holder));
+            return *ptr;
+        }
+        auto* holderPtr = static_cast<detail::VariantHolder<T>*>(it->second.get());
+        if (!name.empty()) {
+            holderPtr->name = std::move(name);
+        }
+        return holderPtr->def;
+    }
+
     ValidationResult validate()
     {
         ValidationResult result;
@@ -1664,6 +1863,17 @@ public:
     }
 
     template<typename T>
+    detail::VariantHolder<T>* findVariantHolder()
+    {
+        const auto id = getTypeId<T>();
+        auto it = variants_.find(id);
+        if (it == variants_.end()) {
+            return nullptr;
+        }
+        return static_cast<detail::VariantHolder<T>*>(it->second.get());
+    }
+
+    template<typename T>
     detail::ArrayHolder<T, Derived>* findArrayHolder()
     {
         const auto id = getTypeId<T>();
@@ -1742,6 +1952,7 @@ private:
     std::unordered_map<TypeId, std::unique_ptr<detail::ObjectConcept<Derived>>> objects_;
     std::unordered_map<TypeId, std::unique_ptr<detail::ArrayConcept<Derived>>> arrays_;
     std::unordered_map<TypeId, std::unique_ptr<detail::EnumConcept>> enums_;
+    std::unordered_map<TypeId, std::unique_ptr<detail::VariantConcept>> variants_;
 };
 
 }  // namespace aison
