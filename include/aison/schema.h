@@ -134,6 +134,16 @@ First firstOf(First first, Rest...)
     return first;
 }
 
+struct MappingTracker {
+    std::unordered_set<std::string> usedKeys;
+    std::unordered_map<MemberKey, std::string, MemberKeyHash> memberOwners;
+    struct RootInfo {
+        int depth = 0;
+        std::string fieldName;
+    };
+    std::unordered_map<MemberKey, RootInfo, MemberKeyHash> rootDepths;
+};
+
 template<typename Derived>
 struct AdapterConcept {
     virtual ~AdapterConcept() = default;
@@ -559,6 +569,59 @@ public:
         return entry.def;
     }
 
+    template<typename Member>
+    ObjectDef& merge(Member member)
+    {
+        static_assert(std::is_member_object_pointer_v<Member>, "Only data members are supported.");
+        using MergeType = std::decay_t<decltype(detail::memberAccess(std::declval<T&>(), member))>;
+
+        Merge m{};
+        m.rootKey = detail::makeMemberKey(member);
+        m.depth = 1;
+        m.encode = [member](const T& value,
+                            Derived& schema,
+                            Json::Value& out,
+                            std::vector<std::string>& errors,
+                            const std::string& ctx) {
+            auto* def = schema.template findObjectDef<MergeType>();
+            if (!def) {
+                errors.push_back(ctx + ": no object mapping registered for merged type");
+                return;
+            }
+            def->encodeIntoObject(detail::memberAccess(value, member), schema, out, errors, ctx);
+        };
+        m.decode = [member](const Json::Value& in,
+                            T& value,
+                            Derived& schema,
+                            std::vector<std::string>& errors,
+                            const std::string& ctx) {
+            auto* def = schema.template findObjectDef<MergeType>();
+            if (!def) {
+                errors.push_back(ctx + ": no object mapping registered for merged type");
+                return false;
+            }
+            return def->decodeFromObject(in, detail::memberAccess(value, member), schema, errors, ctx);
+        };
+        m.validate = [member](detail::MappingTracker& tracker,
+                              std::vector<std::string>& errors,
+                              Derived& schema,
+                              const std::string& ctx) {
+            auto* def = schema.template findObjectDef<MergeType>();
+            if (!def) {
+                errors.push_back(ctx + ": no object mapping registered for merged type");
+                return;
+            }
+            // guard against mixing merge with direct mapping of the same member
+            auto [it, inserted] = tracker.memberOwners.emplace(detail::makeMemberKey(member), "merge");
+            if (!inserted) {
+                errors.push_back(ctx + ": member merged and mapped elsewhere");
+            }
+            def->validateInto(tracker, errors, schema, ctx);
+        };
+        merges_.push_back(std::move(m));
+        return *this;
+    }
+
     Json::Value encode(const T& value, Derived& schema) const
     {
         std::vector<std::string> errors;
@@ -587,6 +650,9 @@ public:
             Json::Value encoded;
             n.def.encode(value, schema, encoded, errors, nestedCtx);
             out[n.name] = std::move(encoded);
+        }
+        for (const auto& m : merges_) {
+            m.encode(value, schema, out, errors, ctx);
         }
         return out;
     }
@@ -628,48 +694,24 @@ public:
                 return false;
             }
         }
+        for (const auto& m : merges_) {
+            if (!m.decode(in, value, schema, errors, ctx)) {
+                return false;
+            }
+        }
         return true;
     }
 
     void validate(std::vector<std::string>& errors, Derived& schema, const std::string& ctx) const
     {
-        MappingTracker tracker;
+        detail::MappingTracker tracker;
         validateInto(tracker, errors, schema, ctx);
     }
 
     const std::string& name() const { return name_; }
     void setName(std::string name) { name_ = std::move(name); }
 
-private:
-    struct Field {
-        std::string name;
-        detail::MemberKey rootKey;
-        int depth = 1;
-        detail::MemberKey key;
-        std::function<void(const T&,
-                           Derived&,
-                           Json::Value&,
-                           std::vector<std::string>&,
-                           const std::string&)> encode;
-        std::function<bool(const Json::Value&,
-                           T&,
-                           Derived&,
-                           std::vector<std::string>&,
-                           const std::string&)> decode;
-        std::function<void(Derived&, std::vector<std::string>&, const std::string&)> validateAdapter;
-    };
-
-    struct MappingTracker {
-        std::unordered_set<std::string> usedKeys;
-        std::unordered_map<detail::MemberKey, std::string, detail::MemberKeyHash> memberOwners;
-        struct RootInfo {
-            int depth = 0;
-            std::string fieldName;
-        };
-        std::unordered_map<detail::MemberKey, RootInfo, detail::MemberKeyHash> rootDepths;
-    };
-
-    void validateInto(MappingTracker& tracker,
+    void validateInto(detail::MappingTracker& tracker,
                       std::vector<std::string>& errors,
                       Derived& schema,
                       const std::string& ctx) const
@@ -692,7 +734,7 @@ private:
 
             auto rootIt = tracker.rootDepths.find(f.rootKey);
             if (rootIt == tracker.rootDepths.end()) {
-                typename MappingTracker::RootInfo info;
+                typename detail::MappingTracker::RootInfo info;
                 info.depth = f.depth;
                 info.fieldName = f.name;
                 tracker.rootDepths.emplace(f.rootKey, std::move(info));
@@ -719,8 +761,102 @@ private:
             const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
             n.def.validate(errors, schema, nestedCtx);
         }
+        for (const auto& m : merges_) {
+            m.validate(tracker, errors, schema, ctx);
+        }
     }
 
+    void encodeIntoObject(const T& value,
+                          Derived& schema,
+                          Json::Value& out,
+                          std::vector<std::string>& errors,
+                          const std::string& ctx) const
+    {
+        for (const auto& f : fields_) {
+            Json::Value encoded;
+            const std::string fieldCtx = ctx.empty() ? f.name : ctx + "." + f.name;
+            f.encode(value, schema, encoded, errors, fieldCtx);
+            out[f.name] = std::move(encoded);
+        }
+        for (const auto& n : nested_) {
+            const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
+            Json::Value encoded = n.def.encode(value, schema, errors, nestedCtx);
+            out[n.name] = std::move(encoded);
+        }
+        for (const auto& n : nestedArrays_) {
+            const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
+            Json::Value encoded;
+            n.def.encode(value, schema, encoded, errors, nestedCtx);
+            out[n.name] = std::move(encoded);
+        }
+        for (const auto& m : merges_) {
+            m.encode(value, schema, out, errors, ctx);
+        }
+    }
+
+    bool decodeFromObject(const Json::Value& in,
+                          T& value,
+                          Derived& schema,
+                          std::vector<std::string>& errors,
+                          const std::string& ctx) const
+    {
+        if (!in.isObject()) {
+            errors.push_back(ctx + ": expected object");
+            return false;
+        }
+        for (const auto& f : fields_) {
+            if (!in.isMember(f.name)) {
+                continue;
+            }
+            const auto& memberNode = in[f.name];
+            if (!f.decode(memberNode, value, schema, errors, ctx + "." + f.name)) {
+                return false;
+            }
+        }
+        for (const auto& n : nested_) {
+            if (!in.isMember(n.name)) {
+                continue;
+            }
+            const auto& nestedNode = in[n.name];
+            if (!n.def.decode(nestedNode, value, schema, errors, ctx + "." + n.name)) {
+                return false;
+            }
+        }
+        for (const auto& n : nestedArrays_) {
+            if (!in.isMember(n.name)) {
+                continue;
+            }
+            const auto& nestedNode = in[n.name];
+            if (!n.def.decode(nestedNode, value, schema, errors, ctx + "." + n.name)) {
+                return false;
+            }
+        }
+        for (const auto& m : merges_) {
+            if (!m.decode(in, value, schema, errors, ctx)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+private:
+    struct Field {
+        std::string name;
+        detail::MemberKey rootKey;
+        int depth = 1;
+        detail::MemberKey key;
+        std::function<void(const T&,
+                           Derived&,
+                           Json::Value&,
+                           std::vector<std::string>&,
+                           const std::string&)> encode;
+        std::function<bool(const Json::Value&,
+                           T&,
+                           Derived&,
+                           std::vector<std::string>&,
+                           const std::string&)> decode;
+        std::function<void(Derived&, std::vector<std::string>&, const std::string&)> validateAdapter;
+    };
     std::string name_;
     std::vector<Field> fields_;
     struct Nested {
@@ -733,6 +869,14 @@ private:
         ArrayDef<T, Derived> def;
     };
     std::vector<NestedArray> nestedArrays_;
+    struct Merge {
+        detail::MemberKey rootKey;
+        int depth = 1;
+        std::function<void(const T&, Derived&, Json::Value&, std::vector<std::string>&, const std::string&)> encode;
+        std::function<bool(const Json::Value&, T&, Derived&, std::vector<std::string>&, const std::string&)> decode;
+        std::function<void(detail::MappingTracker&, std::vector<std::string>&, Derived&, const std::string&)> validate;
+    };
+    std::vector<Merge> merges_;
 };
 
 template<typename T, typename Derived>
@@ -745,7 +889,7 @@ public:
     {}
 
     template<typename... Members>
-    ArrayDef& add(Members... members)
+    ArrayDef& addElement(Members... members)
     {
         static_assert(sizeof...(Members) >= 1, "Must provide at least one member pointer.");
         static_assert((std::is_member_object_pointer_v<Members> && ...), "Only data members are supported.");
@@ -805,13 +949,15 @@ public:
             out.append(std::move(encoded));
         }
         for (std::size_t idx = 0; idx < objectElements_.size(); ++idx) {
-            Json::Value encoded = objectElements_[idx].encode(value, schema);
+            const std::string elementCtx = ctx + "[" + std::to_string(elements_.size() + idx) + "]";
+            Json::Value encoded = objectElements_[idx].encode(value, schema, errors, elementCtx);
             out.append(std::move(encoded));
         }
         for (std::size_t idx = 0; idx < arrayElements_.size(); ++idx) {
             Json::Value encoded;
+            const auto offset = elements_.size() + objectElements_.size() + idx;
             arrayElements_[idx].encode(value, schema, encoded, errors, ctx + "[" +
-                                                                                 std::to_string(elements_.size() + objectElements_.size() + idx) +
+                                                                                 std::to_string(offset) +
                                                                                  "]");
             out.append(std::move(encoded));
         }
@@ -871,7 +1017,7 @@ public:
 
     void validate(std::vector<std::string>& errors, Derived& schema, const std::string& ctx) const
     {
-        MappingTracker tracker;
+        detail::MappingTracker tracker;
         validateInto(tracker, errors, schema, ctx);
     }
 
@@ -888,16 +1034,7 @@ private:
         std::function<void(Derived&, std::vector<std::string>&, const std::string&)> validateAdapter;
     };
 
-    struct MappingTracker {
-        std::unordered_map<detail::MemberKey, std::string, detail::MemberKeyHash> memberOwners;
-        struct RootInfo {
-            int depth = 0;
-            std::string fieldName;
-        };
-        std::unordered_map<detail::MemberKey, RootInfo, detail::MemberKeyHash> rootDepths;
-    };
-
-    void validateInto(MappingTracker& tracker,
+    void validateInto(detail::MappingTracker& tracker,
                       std::vector<std::string>& errors,
                       Derived& schema,
                       const std::string& ctx) const
@@ -917,7 +1054,7 @@ private:
 
             auto rootIt = tracker.rootDepths.find(el.rootKey);
             if (rootIt == tracker.rootDepths.end()) {
-                typename MappingTracker::RootInfo info;
+                typename detail::MappingTracker::RootInfo info;
                 info.depth = el.depth;
                 info.fieldName = "#" + std::to_string(idx);
                 tracker.rootDepths.emplace(el.rootKey, std::move(info));
