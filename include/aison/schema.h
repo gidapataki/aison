@@ -743,7 +743,7 @@ public:
     }
 
     template<typename T>
-    EnumDef<T>& enumStrings(std::string /*name*/)
+    EnumDef<T>& enumString(std::string /*name*/)
     {
         const auto id = getTypeId<T>();
         auto it = enums_.find(id);

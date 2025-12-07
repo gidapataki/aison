@@ -61,7 +61,7 @@ int main()
     nested.add("y", &Data::Nested::y);
 
     // Enums can be mapped to strings; falls back to integer encoding when no mapping is present.
-    auto& mode = schema.enumStrings<Mode>("Mode");
+    auto& mode = schema.enumString<Mode>("Mode");
     mode.add("dark", Mode::kDark);
     // mode.add("light", Mode::kLight);
 
