@@ -10,20 +10,23 @@ enum class Mode {
 };
 
 struct Data {
-    int i{};
+    int i = 0;
     int j = 5;
-    Mode m{};
+    Mode m = {};
     std::vector<int> v{};
 
     struct Nested {
-        int x{};
-        int y{};
+        int x = 0;
+        int y = 0;
+        struct Z {
+            int b = 0;
+        } z;
     } n{};
 
     struct Flat {
         std::string a;
-        int b;
-    } f{};
+        int b = 0;
+    } f;
 };
 
 // Schema is the user-owned aggregator for adapters and type definitions.
@@ -38,12 +41,14 @@ int main()
     data.add("i", &Data::i);
     data.add("m", &Data::m);
     data.add("v", &Data::v);
-    data.add("n", &Data::n);
+    // data.add("n", &Data::n);
     data.add("nx", &Data::n, &Data::Nested::x);
+    data.add("ny", &Data::n, &Data::Nested::y);
+    data.add("nz", &Data::n, &Data::Nested::z, &Data::Nested::Z::b);
     data.add("fa", &Data::f, &Data::Flat::a);
     data.add("fb", &Data::f, &Data::Flat::b);
 
-    auto& sub = data.subObject("legacy");
+    auto& sub = data.subObject("legacy").subObject("l2");
     sub.add("j", &Data::j);
 
     auto& nested = schema.object<Data::Nested>("Nested");
@@ -61,6 +66,7 @@ int main()
     payload.v = {1, 2, 3, 4};
     payload.n.x = -1;
     payload.n.y = 7;
+    payload.n.z.b = 34;
     payload.f.a = "hey";
 
     auto vs = schema.validate();

@@ -123,6 +123,12 @@ decltype(auto) memberAccess(Obj&& obj, Member member, Rest... rest)
     return memberAccess(std::forward<Obj>(obj).*member, rest...);
 }
 
+template<typename First, typename... Rest>
+First firstOf(First first, Rest...)
+{
+    return first;
+}
+
 template<typename T>
 std::string typeName()
 {
@@ -403,6 +409,8 @@ public:
 
         Field f{};
         f.name = name;
+        f.rootKey = detail::makeMemberKey(detail::firstOf(members...));
+        f.depth = static_cast<int>(sizeof...(Members));
         f.key = detail::makeMemberKey(members...);
         f.encode = [members...](const T& value, Derived& schema, Json::Value& out) {
             auto&& ref = detail::memberAccess(value, members...);
@@ -480,6 +488,8 @@ public:
 private:
     struct Field {
         std::string name;
+        detail::MemberKey rootKey;
+        int depth = 1;
         detail::MemberKey key;
         std::function<void(const T&, Derived&, Json::Value&)> encode;
         std::function<bool(const Json::Value&, T&, Derived&)> decode;
@@ -489,6 +499,11 @@ private:
     struct MappingTracker {
         std::unordered_set<std::string> usedKeys;
         std::unordered_map<detail::MemberKey, std::string, detail::MemberKeyHash> memberOwners;
+        struct RootInfo {
+            int depth = 0;
+            std::string fieldName;
+        };
+        std::unordered_map<detail::MemberKey, RootInfo, detail::MemberKeyHash> rootDepths;
     };
 
     void validateInto(MappingTracker& tracker,
@@ -510,6 +525,20 @@ private:
             const std::string nestedCtx = ctx.empty() ? f.name : ctx + "." + f.name;
             if (f.validateAdapter) {
                 f.validateAdapter(schema, errors, nestedCtx);
+            }
+
+            auto rootIt = tracker.rootDepths.find(f.rootKey);
+            if (rootIt == tracker.rootDepths.end()) {
+                typename MappingTracker::RootInfo info;
+                info.depth = f.depth;
+                info.fieldName = f.name;
+                tracker.rootDepths.emplace(f.rootKey, std::move(info));
+            } else {
+                auto& info = rootIt->second;
+                if ((info.depth == 1 && f.depth > 1) || (info.depth > 1 && f.depth == 1)) {
+                    errors.push_back(ctx + ": conflicting flattening for member used in '" + f.name +
+                                     "' and '" + info.fieldName + "'");
+                }
             }
         }
 
