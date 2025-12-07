@@ -31,6 +31,9 @@ struct Data {
     struct Arr {
         int a = 1;
         int b = 7;
+        struct N {
+            int x = 4;
+        } n;
     } arr;
 };
 
@@ -67,8 +70,10 @@ int main()
     mode.add("light", Mode::kLight);
 
     auto& arr = schema.array<Data::Arr>("Arr");
-    arr.addElement(&Data::Arr::a);
-    arr.addElement(&Data::Arr::b);
+    arr.add(&Data::Arr::a);
+    arr.add(&Data::Arr::n, &Data::Arr::N::x);
+    arr.subObject().add("b", &Data::Arr::b).subArray("xx");
+    arr.subArray();
 
     Data payload{};
     payload.i = 42;

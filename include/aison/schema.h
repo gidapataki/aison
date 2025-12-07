@@ -551,6 +551,14 @@ public:
         return entry.def;
     }
 
+    ArrayDef<T, Derived>& subArray(const char* name)
+    {
+        nestedArrays_.push_back(NestedArray{});
+        auto& entry = nestedArrays_.back();
+        entry.name = name;
+        return entry.def;
+    }
+
     Json::Value encode(const T& value, Derived& schema) const
     {
         std::vector<std::string> errors;
@@ -572,6 +580,12 @@ public:
         for (const auto& n : nested_) {
             const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
             Json::Value encoded = n.def.encode(value, schema, errors, nestedCtx);
+            out[n.name] = std::move(encoded);
+        }
+        for (const auto& n : nestedArrays_) {
+            const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
+            Json::Value encoded;
+            n.def.encode(value, schema, encoded, errors, nestedCtx);
             out[n.name] = std::move(encoded);
         }
         return out;
@@ -597,6 +611,15 @@ public:
             }
         }
         for (const auto& n : nested_) {
+            if (!in.isMember(n.name)) {
+                continue;
+            }
+            const auto& nestedNode = in[n.name];
+            if (!n.def.decode(nestedNode, value, schema, errors, ctx + "." + n.name)) {
+                return false;
+            }
+        }
+        for (const auto& n : nestedArrays_) {
             if (!in.isMember(n.name)) {
                 continue;
             }
@@ -689,6 +712,13 @@ private:
             const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
             n.def.validateInto(tracker, errors, schema, nestedCtx);
         }
+        for (const auto& n : nestedArrays_) {
+            if (!tracker.usedKeys.insert(n.name).second) {
+                errors.push_back(ctx + ": duplicate key '" + n.name + "'");
+            }
+            const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
+            n.def.validate(errors, schema, nestedCtx);
+        }
     }
 
     std::string name_;
@@ -698,6 +728,11 @@ private:
         ObjectDef def;
     };
     std::vector<Nested> nested_;
+    struct NestedArray {
+        std::string name;
+        ArrayDef<T, Derived> def;
+    };
+    std::vector<NestedArray> nestedArrays_;
 };
 
 template<typename T, typename Derived>
@@ -710,7 +745,7 @@ public:
     {}
 
     template<typename... Members>
-    ArrayDef& addElement(Members... members)
+    ArrayDef& add(Members... members)
     {
         static_assert(sizeof...(Members) >= 1, "Must provide at least one member pointer.");
         static_assert((std::is_member_object_pointer_v<Members> && ...), "Only data members are supported.");
@@ -744,6 +779,18 @@ public:
         return *this;
     }
 
+    ObjectDef<T, Derived>& subObject()
+    {
+        objectElements_.emplace_back();
+        return objectElements_.back();
+    }
+
+    ArrayDef<T, Derived>& subArray()
+    {
+        arrayElements_.emplace_back();
+        return arrayElements_.back();
+    }
+
     void encode(const T& value,
                 Derived& schema,
                 Json::Value& out,
@@ -755,6 +802,17 @@ public:
             Json::Value encoded;
             const std::string elementCtx = ctx + "[" + std::to_string(idx) + "]";
             elements_[idx].encode(value, schema, encoded, errors, elementCtx);
+            out.append(std::move(encoded));
+        }
+        for (std::size_t idx = 0; idx < objectElements_.size(); ++idx) {
+            Json::Value encoded = objectElements_[idx].encode(value, schema);
+            out.append(std::move(encoded));
+        }
+        for (std::size_t idx = 0; idx < arrayElements_.size(); ++idx) {
+            Json::Value encoded;
+            arrayElements_[idx].encode(value, schema, encoded, errors, ctx + "[" +
+                                                                                 std::to_string(elements_.size() + objectElements_.size() + idx) +
+                                                                                 "]");
             out.append(std::move(encoded));
         }
     }
@@ -777,6 +835,34 @@ public:
             const auto& node = in[idx];
             const std::string elementCtx = ctx + "[" + std::to_string(idx) + "]";
             if (!elements_[idx].decode(node, value, schema, errors, elementCtx)) {
+                return false;
+            }
+        }
+        Json::ArrayIndex offset = static_cast<Json::ArrayIndex>(elements_.size());
+        for (std::size_t idx = 0; idx < objectElements_.size(); ++idx) {
+            const Json::ArrayIndex index = static_cast<Json::ArrayIndex>(offset + idx);
+            if (in.size() <= index) {
+                errors.push_back(ctx + ": array too small");
+                return false;
+            }
+            const auto& node = in[index];
+            const std::string elementCtx = ctx + "[" + std::to_string(index) + "]";
+            std::vector<std::string> nestedErrors;
+            if (!objectElements_[idx].decode(node, value, schema, nestedErrors, elementCtx)) {
+                errors.insert(errors.end(), nestedErrors.begin(), nestedErrors.end());
+                return false;
+            }
+        }
+        offset += static_cast<Json::ArrayIndex>(objectElements_.size());
+        for (std::size_t idx = 0; idx < arrayElements_.size(); ++idx) {
+            const Json::ArrayIndex index = static_cast<Json::ArrayIndex>(offset + idx);
+            if (in.size() <= index) {
+                errors.push_back(ctx + ": array too small");
+                return false;
+            }
+            const auto& node = in[index];
+            const std::string elementCtx = ctx + "[" + std::to_string(index) + "]";
+            if (!arrayElements_[idx].decode(node, value, schema, errors, elementCtx)) {
                 return false;
             }
         }
@@ -843,10 +929,21 @@ private:
                 }
             }
         }
+        for (std::size_t idx = 0; idx < objectElements_.size(); ++idx) {
+            const std::string nestedCtx = ctx + "[" + std::to_string(elements_.size() + idx) + "]";
+            objectElements_[idx].validate(errors, schema, nestedCtx);
+        }
+        for (std::size_t idx = 0; idx < arrayElements_.size(); ++idx) {
+            const std::string nestedCtx =
+                ctx + "[" + std::to_string(elements_.size() + objectElements_.size() + idx) + "]";
+            arrayElements_[idx].validate(errors, schema, nestedCtx);
+        }
     }
 
     std::string name_;
     std::vector<Element> elements_;
+    std::vector<ObjectDef<T, Derived>> objectElements_;
+    std::vector<ArrayDef<T, Derived>> arrayElements_;
 };
 
 template<typename T, typename Derived>
