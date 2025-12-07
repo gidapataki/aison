@@ -22,38 +22,12 @@ set(BUILD_OBJECT_LIBS                 OFF CACHE INTERNAL "")
 
 add_subdirectory(third_party/jsoncpp)
 
-# sandbox
+
+include(CTest)
+enable_testing()
 
 add_executable(sandbox
   sandbox/sandbox.cpp
 )
 
-# test
-
-# option(AISON_BUILD_TESTS "Build Aison tests" ON)
-# option(AISON_ENABLE_ASAN "Build with AddressSanitizer" OFF)
-# option(AISON_ENABLE_UBSAN "Build with UndefinedBehaviorSanitizer" OFF)
-# option(AISON_ENABLE_LSAN "Build with LeakSanitizer (Linux only)" OFF)
-
-
-# if(AISON_BUILD_TESTS)
-#   include(CTest)
-#   enable_testing()
-
-#   if(AISON_ENABLE_ASAN)
-#     target_compile_options(aison-test PRIVATE -fsanitize=address)
-#     target_link_options(aison-test PRIVATE -fsanitize=address)
-#   endif()
-
-#   if(AISON_ENABLE_UBSAN)
-#     target_compile_options(aison-test PRIVATE -fsanitize=undefined)
-#     target_link_options(aison-test PRIVATE -fsanitize=undefined)
-#   endif()
-
-#   if(AISON_ENABLE_LSAN AND NOT APPLE)
-#     target_compile_options(aison-test PRIVATE -fsanitize=leak)
-#     target_link_options(aison-test PRIVATE -fsanitize=leak)
-#   endif()
-
-#   add_test(NAME aison-test COMMAND aison-test)
-# endif()
+add_test(NAME sandbox COMMAND sandbox)
