@@ -17,6 +17,11 @@ struct Data {
         int x{};
         int y{};
     } n{};
+
+    struct Flat {
+        std::string a;
+        int b;
+    } f{};
 };
 
 // Schema is the user-owned aggregator for adapters and type definitions.
@@ -32,6 +37,8 @@ int main()
     data.add("m", &Data::m);
     data.add("v", &Data::v);
     data.add("n", &Data::n);
+    data.add("fa", &Data::f, &Data::Flat::a);
+    data.add("fb", &Data::f, &Data::Flat::b);
 
     auto& nested = schema.object<Data::Nested>();
     nested.add("x", &Data::Nested::x);
@@ -47,6 +54,7 @@ int main()
     payload.v = {1, 2, 3, 4};
     payload.n.x = -1;
     payload.n.y = 7;
+    payload.f.a = "hey";
 
     schema.introspect(payload);
     return 0;

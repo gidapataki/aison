@@ -1,5 +1,7 @@
 #pragma once
 
+#include <json/json.h>
+
 #include <cstdint>
 #include <functional>
 #include <iostream>
@@ -11,8 +13,6 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-
-#include <json/json.h>
 
 namespace aison {
 
@@ -32,7 +32,8 @@ template<typename T, typename Derived>
 class ObjectDef;
 
 template<typename Enum>
-class EnumDef {
+class EnumDef
+{
 public:
     using EnumType = Enum;
 
@@ -71,14 +72,6 @@ private:
 namespace detail {
 
 template<typename T>
-struct MemberTraits;
-
-template<typename Class, typename Field>
-struct MemberTraits<Field Class::*> {
-    using MemberType = Field;
-};
-
-template<typename T>
 constexpr bool alwaysFalse = false;
 
 template<typename T>
@@ -86,6 +79,18 @@ struct is_std_vector : std::false_type {};
 
 template<typename T, typename Alloc>
 struct is_std_vector<std::vector<T, Alloc>> : std::true_type {};
+
+template<typename Obj, typename Member>
+decltype(auto) memberAccess(Obj&& obj, Member member)
+{
+    return std::forward<Obj>(obj).*member;
+}
+
+template<typename Obj, typename Member, typename... Rest>
+decltype(auto) memberAccess(Obj&& obj, Member member, Rest... rest)
+{
+    return memberAccess(std::forward<Obj>(obj).*member, rest...);
+}
 
 template<typename Derived>
 struct AdapterConcept {
@@ -117,7 +122,10 @@ template<typename Derived, typename T, typename Enable = void>
 struct AdapterResolver {
     static void install(Derived&)
     {
-        static_assert(alwaysFalse<T>, "No adapter registered for type in this schema. Provide one with useAdapter() or specialize AdapterResolver.");
+        static_assert(
+            alwaysFalse<T>,
+            "No adapter registered for type in this schema. Provide one with useAdapter() or "
+            "specialize AdapterResolver.");
     }
 };
 
@@ -277,27 +285,21 @@ struct VectorAdapter {
 };
 
 template<typename Derived, typename T>
-struct AdapterResolver<Derived, T, std::enable_if_t<std::is_integral_v<T> && !std::is_same_v<T, bool>>> {
-    static void install(Derived& schema)
-    {
-        schema.template useAdapter<T>(ValueAdapter<T>{});
-    }
+struct AdapterResolver<
+    Derived,
+    T,
+    std::enable_if_t<std::is_integral_v<T> && !std::is_same_v<T, bool>>> {
+    static void install(Derived& schema) { schema.template useAdapter<T>(ValueAdapter<T>{}); }
 };
 
 template<typename Derived, typename T>
 struct AdapterResolver<Derived, T, std::enable_if_t<std::is_floating_point_v<T>>> {
-    static void install(Derived& schema)
-    {
-        schema.template useAdapter<T>(FloatingAdapter<T>{});
-    }
+    static void install(Derived& schema) { schema.template useAdapter<T>(FloatingAdapter<T>{}); }
 };
 
 template<typename Derived>
 struct AdapterResolver<Derived, bool, void> {
-    static void install(Derived& schema)
-    {
-        schema.template useAdapter<bool>(BoolAdapter{});
-    }
+    static void install(Derived& schema) { schema.template useAdapter<bool>(BoolAdapter{}); }
 };
 
 template<typename Derived>
@@ -318,7 +320,10 @@ struct AdapterResolver<Derived, T, std::enable_if_t<std::is_enum_v<T>>> {
 };
 
 template<typename Derived, typename T>
-struct AdapterResolver<Derived, T, std::enable_if_t<(std::is_class_v<T> || std::is_union_v<T>) && !is_std_vector<T>::value>> {
+struct AdapterResolver<
+    Derived,
+    T,
+    std::enable_if_t<(std::is_class_v<T> || std::is_union_v<T>) && !is_std_vector<T>::value>> {
     static void install(Derived& schema)
     {
         if (auto* def = schema.template findObjectDef<T>()) {
@@ -341,21 +346,27 @@ struct AdapterResolver<Derived, std::vector<T, Alloc>, void> {
 }  // namespace detail
 
 template<typename T, typename Derived>
-class ObjectDef {
+class ObjectDef
+{
 public:
-    template<typename Member>
-    ObjectDef& add(const char* name, Member member)
+    template<typename... Members>
+    ObjectDef& add(const char* name, Members... members)
     {
-        static_assert(std::is_member_object_pointer<Member>::value, "Only data members are supported.");
-        using MemberType = typename detail::MemberTraits<Member>::MemberType;
+        static_assert(sizeof...(Members) >= 1, "Must provide at least one member pointer.");
+        static_assert(
+            (std::is_member_object_pointer_v<Members> && ...), "Only data members are supported.");
 
         Field f{};
         f.name = name;
-        f.encode = [member](const T& value, Derived& schema, Json::Value& out) {
-            schema.template encodeInto<MemberType>(value.*member, out);
+        f.encode = [members...](const T& value, Derived& schema, Json::Value& out) {
+            auto&& ref = detail::memberAccess(value, members...);
+            using Leaf = std::decay_t<decltype(ref)>;
+            schema.template encodeInto<Leaf>(ref, out);
         };
-        f.decode = [member](const Json::Value& in, T& value, Derived& schema) {
-            return schema.template decodeInto<MemberType>(in, value.*member);
+        f.decode = [members...](const Json::Value& in, T& value, Derived& schema) {
+            auto&& ref = detail::memberAccess(value, members...);
+            using Leaf = std::decay_t<decltype(ref)>;
+            return schema.template decodeInto<Leaf>(in, ref);
         };
         fields_.push_back(std::move(f));
         return *this;
@@ -410,12 +421,14 @@ struct ObjectHolder : ObjectConcept<Derived> {
 }  // namespace detail
 
 template<typename Derived>
-class SchemaBase {
+class SchemaBase
+{
 public:
     template<typename T, typename Adapter>
     void useAdapter(Adapter adapter)
     {
-        adapters_[getTypeId<T>()] = std::make_unique<detail::AdapterModel<Derived, T, Adapter>>(std::move(adapter));
+        adapters_[getTypeId<T>()] =
+            std::make_unique<detail::AdapterModel<Derived, T, Adapter>>(std::move(adapter));
     }
 
     template<typename T>
