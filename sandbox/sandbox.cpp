@@ -52,12 +52,17 @@ int main()
     mode.add("dark", Mode::kDark);
     mode.add("light", Mode::kLight);
 
+    auto& arrN = schema.array<Data::Arr::N>("N");
+    arrN.addElement(&Data::Arr::N::x);
+
     // Array mapping with nested object and array elements.
     auto& arr = schema.array<Data::Arr>("Arr");
+    arr.merge(&Data::Arr::n);
     arr.addElement(&Data::Arr::a);
     arr.addElement(&Data::Arr::b);
-    arr.subObject().add("nx", &Data::Arr::n, &Data::Arr::N::x);
-    arr.subArray().addElement(&Data::Arr::n, &Data::Arr::N::x);
+
+    // arr.subObject().add("nx", &Data::Arr::n, &Data::Arr::N::x);
+    // arr.subArray().addElement(&Data::Arr::n, &Data::Arr::N::x);
 
     Data payload{};
     payload.i = 42;
