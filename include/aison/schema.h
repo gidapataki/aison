@@ -10,7 +10,6 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
-#include <typeinfo>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -129,17 +128,19 @@ First firstOf(First first, Rest...)
     return first;
 }
 
-template<typename T>
-std::string typeName()
-{
-    return typeid(T).name();
-}
-
 template<typename Derived>
 struct AdapterConcept {
     virtual ~AdapterConcept() = default;
-    virtual void encode(const void* value, Json::Value& out, Derived& schema) const = 0;
-    virtual bool decode(const Json::Value& in, void* value, Derived& schema) const = 0;
+    virtual void encode(const void* value,
+                        Json::Value& out,
+                        Derived& schema,
+                        std::vector<std::string>& errors,
+                        const std::string& ctx) const = 0;
+    virtual bool decode(const Json::Value& in,
+                        void* value,
+                        Derived& schema,
+                        std::vector<std::string>& errors,
+                        const std::string& ctx) const = 0;
 };
 
 template<typename Derived, typename T, typename Impl>
@@ -148,14 +149,22 @@ struct AdapterModel : AdapterConcept<Derived> {
         : impl(std::move(impl_in))
     {}
 
-    void encode(const void* value, Json::Value& out, Derived& schema) const override
+    void encode(const void* value,
+                Json::Value& out,
+                Derived& schema,
+                std::vector<std::string>& errors,
+                const std::string& ctx) const override
     {
-        impl.encode(*static_cast<const T*>(value), out, schema);
+        impl.encode(*static_cast<const T*>(value), out, schema, errors, ctx);
     }
 
-    bool decode(const Json::Value& in, void* value, Derived& schema) const override
+    bool decode(const Json::Value& in,
+                void* value,
+                Derived& schema,
+                std::vector<std::string>& errors,
+                const std::string& ctx) const override
     {
-        return impl.decode(in, *static_cast<T*>(value), schema);
+        return impl.decode(in, *static_cast<T*>(value), schema, errors, ctx);
     }
 
     Impl impl;
@@ -191,28 +200,44 @@ template<typename T, typename Derived>
 struct ObjectAdapter {
     ::aison::ObjectDef<T, Derived>* def{};
 
-    void encode(const T& value, Json::Value& out, Derived& schema) const
+    void encode(const T& value,
+                Json::Value& out,
+                Derived& schema,
+                std::vector<std::string>& errors,
+                const std::string& ctx) const
     {
-        out = def->encode(value, schema);
+        out = def->encode(value, schema, errors, ctx);
     }
 
-    bool decode(const Json::Value& in, T& value, Derived& schema) const
+    bool decode(const Json::Value& in,
+                T& value,
+                Derived& schema,
+                std::vector<std::string>& errors,
+                const std::string& ctx) const
     {
-        return def->decode(in, value, schema);
+        return def->decode(in, value, schema, errors, ctx);
     }
 };
 
 template<typename T>
 struct ValueAdapter {
     template<typename Schema>
-    void encode(const T& value, Json::Value& out, Schema&) const
+    void encode(const T& value,
+                Json::Value& out,
+                Schema&,
+                std::vector<std::string>&,
+                const std::string&) const
     {
         out = value;
     }
 
     template<typename Schema>
-    bool decode(const Json::Value& in, T& value, Schema&) const
+    bool decode(const Json::Value& in, T& value, Schema&, std::vector<std::string>& errors, const std::string& ctx) const
     {
+        if (!in.isIntegral()) {
+            errors.push_back(ctx + ": expected integer");
+            return false;
+        }
         value = static_cast<T>(in.asLargestInt());
         return true;
     }
@@ -221,14 +246,22 @@ struct ValueAdapter {
 template<typename T>
 struct FloatingAdapter {
     template<typename Schema>
-    void encode(const T& value, Json::Value& out, Schema&) const
+    void encode(const T& value,
+                Json::Value& out,
+                Schema&,
+                std::vector<std::string>&,
+                const std::string&) const
     {
         out = value;
     }
 
     template<typename Schema>
-    bool decode(const Json::Value& in, T& value, Schema&) const
+    bool decode(const Json::Value& in, T& value, Schema&, std::vector<std::string>& errors, const std::string& ctx) const
     {
+        if (!in.isDouble() && !in.isIntegral()) {
+            errors.push_back(ctx + ": expected number");
+            return false;
+        }
         value = static_cast<T>(in.asDouble());
         return true;
     }
@@ -236,14 +269,22 @@ struct FloatingAdapter {
 
 struct BoolAdapter {
     template<typename Schema>
-    void encode(bool value, Json::Value& out, Schema&) const
+    void encode(bool value,
+                Json::Value& out,
+                Schema&,
+                std::vector<std::string>&,
+                const std::string&) const
     {
         out = value;
     }
 
     template<typename Schema>
-    bool decode(const Json::Value& in, bool& value, Schema&) const
+    bool decode(const Json::Value& in, bool& value, Schema&, std::vector<std::string>& errors, const std::string& ctx) const
     {
+        if (!in.isBool()) {
+            errors.push_back(ctx + ": expected bool");
+            return false;
+        }
         value = in.asBool();
         return true;
     }
@@ -251,14 +292,22 @@ struct BoolAdapter {
 
 struct StringAdapter {
     template<typename Schema>
-    void encode(const std::string& value, Json::Value& out, Schema&) const
+    void encode(const std::string& value,
+                Json::Value& out,
+                Schema&,
+                std::vector<std::string>&,
+                const std::string&) const
     {
         out = value;
     }
 
     template<typename Schema>
-    bool decode(const Json::Value& in, std::string& value, Schema&) const
+    bool decode(const Json::Value& in, std::string& value, Schema&, std::vector<std::string>& errors, const std::string& ctx) const
     {
+        if (!in.isString()) {
+            errors.push_back(ctx + ": expected string");
+            return false;
+        }
         value = in.asString();
         return true;
     }
@@ -269,25 +318,36 @@ struct EnumAdapter {
     EnumDef<Enum>* def{};
 
     template<typename Schema>
-    void encode(Enum value, Json::Value& out, Schema&) const
+    void encode(Enum value,
+                Json::Value& out,
+                Schema&,
+                std::vector<std::string>& errors,
+                const std::string& ctx) const
     {
         if (def && !def->empty()) {
             if (auto name = def->nameFor(value)) {
                 out = *name;
                 return;
             }
+            errors.push_back(ctx + ": unmapped enum value");
+            return;
         }
         out = static_cast<int>(value);
     }
 
     template<typename Schema>
-    bool decode(const Json::Value& in, Enum& value, Schema&) const
+    bool decode(const Json::Value& in, Enum& value, Schema&, std::vector<std::string>& errors, const std::string& ctx) const
     {
         if (def && !def->empty() && in.isString()) {
             if (auto decoded = def->valueFor(in.asString())) {
                 value = *decoded;
                 return true;
             }
+            errors.push_back(ctx + ": unknown enum label '" + in.asString() + "'");
+            return false;
+        }
+        if (!in.isInt()) {
+            errors.push_back(ctx + ": expected enum as string or integer");
             return false;
         }
         value = static_cast<Enum>(in.asInt());
@@ -298,28 +358,40 @@ struct EnumAdapter {
 template<typename T, typename Allocator>
 struct VectorAdapter {
     template<typename Derived>
-    void encode(const std::vector<T, Allocator>& value, Json::Value& out, Derived& schema) const
+    void encode(const std::vector<T, Allocator>& value,
+                Json::Value& out,
+                Derived& schema,
+                std::vector<std::string>& errors,
+                const std::string& ctx) const
     {
         out = Json::arrayValue;
-        for (const auto& element : value) {
+        for (std::size_t idx = 0; idx < value.size(); ++idx) {
             Json::Value encoded;
-            schema.template encodeInto<T>(element, encoded);
+            std::string elementCtx = ctx + "[" + std::to_string(idx) + "]";
+            schema.template encodeInto<T>(value[idx], encoded, errors, elementCtx);
             out.append(std::move(encoded));
         }
     }
 
     template<typename Derived>
-    bool decode(const Json::Value& in, std::vector<T, Allocator>& value, Derived& schema) const
+    bool decode(const Json::Value& in,
+                std::vector<T, Allocator>& value,
+                Derived& schema,
+                std::vector<std::string>& errors,
+                const std::string& ctx) const
     {
         if (!in.isArray()) {
+            errors.push_back(ctx + ": expected array");
             return false;
         }
 
         value.clear();
         value.reserve(in.size());
-        for (const auto& entry : in) {
+        for (Json::ArrayIndex idx = 0; idx < in.size(); ++idx) {
+            const auto& entry = in[idx];
             T element{};
-            if (!schema.template decodeInto<T>(entry, element)) {
+            std::string elementCtx = ctx + "[" + std::to_string(idx) + "]";
+            if (!schema.template decodeInto<T>(entry, element, errors, elementCtx)) {
                 return false;
             }
             value.push_back(std::move(element));
@@ -412,13 +484,21 @@ public:
         f.rootKey = detail::makeMemberKey(detail::firstOf(members...));
         f.depth = static_cast<int>(sizeof...(Members));
         f.key = detail::makeMemberKey(members...);
-        f.encode = [members...](const T& value, Derived& schema, Json::Value& out) {
+        f.encode = [members...](const T& value,
+                                Derived& schema,
+                                Json::Value& out,
+                                std::vector<std::string>& errors,
+                                const std::string& ctx) {
             auto&& ref = detail::memberAccess(value, members...);
-            schema.template encodeInto<Leaf>(ref, out);
+            schema.template encodeInto<Leaf>(ref, out, errors, ctx);
         };
-        f.decode = [members...](const Json::Value& in, T& value, Derived& schema) {
+        f.decode = [members...](const Json::Value& in,
+                                T& value,
+                                Derived& schema,
+                                std::vector<std::string>& errors,
+                                const std::string& ctx) {
             auto&& ref = detail::memberAccess(value, members...);
-            return schema.template decodeInto<Leaf>(in, ref);
+            return schema.template decodeInto<Leaf>(in, ref, errors, ctx);
         };
         f.validateAdapter = [](Derived& schema, std::vector<std::string>& errors, const std::string& ctx) {
             schema.template ensureAdapterAvailable<Leaf>(errors, ctx);
@@ -437,22 +517,37 @@ public:
 
     Json::Value encode(const T& value, Derived& schema) const
     {
+        std::vector<std::string> errors;
+        return encode(value, schema, errors, name_);
+    }
+
+    Json::Value encode(const T& value,
+                       Derived& schema,
+                       std::vector<std::string>& errors,
+                       const std::string& ctx) const
+    {
         Json::Value out(Json::objectValue);
         for (const auto& f : fields_) {
             Json::Value encoded;
-            f.encode(value, schema, encoded);
+            const std::string fieldCtx = ctx.empty() ? f.name : ctx + "." + f.name;
+            f.encode(value, schema, encoded, errors, fieldCtx);
             out[f.name] = std::move(encoded);
         }
         for (const auto& n : nested_) {
-            Json::Value encoded = n.def.encode(value, schema);
+            const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
+            Json::Value encoded = n.def.encode(value, schema, errors, nestedCtx);
             out[n.name] = std::move(encoded);
         }
         return out;
     }
-
-    bool decode(const Json::Value& in, T& value, Derived& schema) const
+    bool decode(const Json::Value& in,
+                T& value,
+                Derived& schema,
+                std::vector<std::string>& errors,
+                const std::string& ctx) const
     {
         if (!in.isObject()) {
+            errors.push_back(ctx + ": expected object");
             return false;
         }
 
@@ -461,7 +556,7 @@ public:
                 continue;
             }
             const auto& memberNode = in[f.name];
-            if (!f.decode(memberNode, value, schema)) {
+            if (!f.decode(memberNode, value, schema, errors, ctx + "." + f.name)) {
                 return false;
             }
         }
@@ -470,7 +565,7 @@ public:
                 continue;
             }
             const auto& nestedNode = in[n.name];
-            if (!n.def.decode(nestedNode, value, schema)) {
+            if (!n.def.decode(nestedNode, value, schema, errors, ctx + "." + n.name)) {
                 return false;
             }
         }
@@ -484,6 +579,7 @@ public:
     }
 
     const std::string& name() const { return name_; }
+    void setName(std::string name) { name_ = std::move(name); }
 
 private:
     struct Field {
@@ -491,8 +587,16 @@ private:
         detail::MemberKey rootKey;
         int depth = 1;
         detail::MemberKey key;
-        std::function<void(const T&, Derived&, Json::Value&)> encode;
-        std::function<bool(const Json::Value&, T&, Derived&)> decode;
+        std::function<void(const T&,
+                           Derived&,
+                           Json::Value&,
+                           std::vector<std::string>&,
+                           const std::string&)> encode;
+        std::function<bool(const Json::Value&,
+                           T&,
+                           Derived&,
+                           std::vector<std::string>&,
+                           const std::string&)> decode;
         std::function<void(Derived&, std::vector<std::string>&, const std::string&)> validateAdapter;
     };
 
@@ -569,8 +673,17 @@ struct ObjectHolder : ObjectConcept<Derived> {
 
     void validate(std::vector<std::string>& errors, Derived& schema) const override
     {
-        std::string ctx = name.empty() ? detail::typeName<T>() : name;
+        std::string ctx = name.empty() ? std::string{"<object>"} : name;
         def.validate(errors, schema, ctx);
+    }
+
+    bool decode(const Json::Value& in,
+                void* value,
+                Derived& schema,
+                std::vector<std::string>& errors,
+                const std::string& ctx) const
+    {
+        return def.decode(in, *static_cast<T*>(value), schema, errors, ctx);
     }
 };
 
@@ -591,6 +704,14 @@ public:
         const Derived* operator->() const { return schema; }
     };
 
+    struct Result {
+        Json::Value value;
+        std::vector<std::string> errors;
+
+        bool ok() const { return errors.empty(); }
+        explicit operator bool() const { return ok(); }
+    };
+
     template<typename T, typename Adapter>
     void useAdapter(Adapter adapter)
     {
@@ -599,13 +720,14 @@ public:
     }
 
     template<typename T>
-    ObjectDef<T, Derived>& object(std::string name = {})
+    ObjectDef<T, Derived>& object(std::string name)
     {
         const auto id = getTypeId<T>();
         auto it = objects_.find(id);
         if (it == objects_.end()) {
             auto holder = std::make_unique<detail::ObjectHolder<T, Derived>>();
             holder->name = std::move(name);
+            holder->def.setName(holder->name);
             auto* def = &holder->def;
             objects_.emplace(id, std::move(holder));
             installObjectAdapterIfMissing<T>(def);
@@ -615,12 +737,13 @@ public:
         auto* holder = static_cast<detail::ObjectHolder<T, Derived>*>(it->second.get());
         if (!name.empty()) {
             holder->name = std::move(name);
+            holder->def.setName(holder->name);
         }
         return holder->def;
     }
 
     template<typename T>
-    EnumDef<T>& enumStrings(std::string /*name*/ = {})
+    EnumDef<T>& enumStrings(std::string /*name*/)
     {
         const auto id = getTypeId<T>();
         auto it = enums_.find(id);
@@ -646,51 +769,75 @@ public:
     }
 
     template<typename T>
-    Json::Value encode(const T& value)
+    Result encodeResult(const T& value)
     {
-        Json::Value out;
-        encodeInto<T>(value, out);
-        return out;
-    }
-
-    template<typename T>
-    bool decode(const Json::Value& in, T& value)
-    {
-        return decodeInto<T>(in, value);
+        Result result;
+        encodeInto<T>(value, result.value, result.errors, contextName<T>());
+        return result;
     }
 
     template<typename T>
     void encodeInto(const T& value, Json::Value& out)
     {
+        std::vector<std::string> errors;
+        encodeInto<T>(value, out, errors, contextName<T>());
+    }
+
+    template<typename T>
+    Result decodeResult(const Json::Value& in, T& value, const std::string& ctx = {})
+    {
+        Result result;
+        const std::string& effective = ctx.empty() ? contextName<T>() : ctx;
+        if (!decodeInto<T>(in, value, result.errors, effective)) {
+            if (result.errors.empty()) {
+                result.errors.push_back("decode failed");
+            }
+        }
+        return result;
+    }
+
+    template<typename T>
+    void encodeInto(const T& value,
+                    Json::Value& out,
+                    std::vector<std::string>& errors,
+                    const std::string& ctx)
+    {
         if (auto* def = findObjectDef<T>()) {
-            out = def->encode(value, self());
+            out = def->encode(value, self(), errors, ctx);
             return;
         }
 
+        (void)ctx;
         auto& adapter = this->template adapter<T>();
-        adapter.encode(&value, out, self());
+        adapter.encode(&value, out, self(), errors, ctx);
     }
 
     template<typename T>
-    bool decodeInto(const Json::Value& in, T& value)
+    bool decodeInto(const Json::Value& in,
+                    T& value,
+                    std::vector<std::string>& errors,
+                    const std::string& ctx)
     {
         if (auto* def = findObjectDef<T>()) {
-            return def->decode(in, value, self());
+            return def->decode(in, value, self(), errors, ctx);
         }
 
         auto& adapter = this->template adapter<T>();
-        return adapter.decode(in, &value, self());
+        return adapter.decode(in, &value, self(), errors, ctx);
     }
 
     template<typename T>
-    void introspect(const T& value)
+    Result introspect(const T& value)
     {
-        Json::Value tree = encode(value);
-        Json::StreamWriterBuilder builder;
-        builder["indentation"] = "  ";
-        auto writer = std::unique_ptr<Json::StreamWriter>(builder.newStreamWriter());
-        writer->write(tree, &std::cout);
-        std::cout << std::endl;
+        auto result = encodeResult(value);
+        if (result) {
+            Json::StreamWriterBuilder builder;
+            builder["indentation"] = "  ";
+            auto writer = std::unique_ptr<Json::StreamWriter>(builder.newStreamWriter());
+            writer->write(result.value, &std::cout);
+            std::cout << std::endl;
+        }
+        return result;
     }
 
     template<typename T>
@@ -733,12 +880,10 @@ public:
     template<typename T>
     ObjectDef<T, Derived>* findObjectDef()
     {
-        const auto id = getTypeId<T>();
-        auto it = objects_.find(id);
-        if (it == objects_.end()) {
-            return nullptr;
+        if (auto* holder = findObjectHolder<T>()) {
+            return &holder->def;
         }
-        return &static_cast<detail::ObjectHolder<T, Derived>*>(it->second.get())->def;
+        return nullptr;
     }
 
 private:
@@ -752,6 +897,31 @@ private:
             return;
         }
         useAdapter<T>(detail::ObjectAdapter<T, Derived>{def});
+    }
+
+    template<typename T>
+    detail::ObjectHolder<T, Derived>* findObjectHolder()
+    {
+        const auto id = getTypeId<T>();
+        auto it = objects_.find(id);
+        if (it == objects_.end()) {
+            return nullptr;
+        }
+        return static_cast<detail::ObjectHolder<T, Derived>*>(it->second.get());
+    }
+
+    template<typename T>
+    std::string contextName()
+    {
+        const auto id = getTypeId<T>();
+        auto it = objects_.find(id);
+        if (it != objects_.end()) {
+            auto* holder = static_cast<detail::ObjectHolder<T, Derived>*>(it->second.get());
+            if (!holder->name.empty()) {
+                return holder->name;
+            }
+        }
+        return std::string{"<value>"};
     }
 
     std::unordered_map<TypeId, std::unique_ptr<detail::AdapterConcept<Derived>>> adapters_;

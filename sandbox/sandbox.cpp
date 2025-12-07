@@ -27,6 +27,11 @@ struct Data {
         std::string a;
         int b = 0;
     } f;
+
+    struct Arr {
+        int a = 1;
+        int b = 2;
+    } arr;
 };
 
 // Schema is the user-owned aggregator for adapters and type definitions.
@@ -58,7 +63,9 @@ int main()
     // Enums can be mapped to strings; falls back to integer encoding when no mapping is present.
     auto& mode = schema.enumStrings<Mode>("Mode");
     mode.add("dark", Mode::kDark);
-    mode.add("light", Mode::kLight);
+    // mode.add("light", Mode::kLight);
+
+    //
 
     Data payload{};
     payload.i = 42;
@@ -70,13 +77,19 @@ int main()
     payload.f.a = "hey";
 
     auto vs = schema.validate();
-
     if (!vs) {
         for (auto& err : vs.errors) {
             std::cerr << err << "\n";
         }
-    } else {
-        vs->introspect(payload);
+        return 1;
+    }
+
+    auto res = vs->introspect(payload);
+    if (!res) {
+        for (auto& err : res.errors) {
+            std::cerr << err << "\n";
+        }
+        return 1;
     }
 
     return 0;
