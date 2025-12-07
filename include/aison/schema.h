@@ -800,13 +800,17 @@ public:
         static_assert(std::is_member_object_pointer_v<Member>, "Discriminator must be a data member.");
         using Disc = std::decay_t<decltype(detail::memberAccess(std::declval<T&>(), member))>;
         static_assert(std::is_enum_v<Disc>, "Only enum discriminators are supported.");
+        auto key = detail::makeMemberKey(member);
         if (condition_) {
-            throw std::runtime_error("Only one conditional discriminator allowed per object level.");
+            if (condition_->kind != Condition::Kind::Enum || condition_->discKey.bytes != key.bytes) {
+                throw std::runtime_error("Only one conditional discriminator allowed per object level.");
+            }
+            return *this;
         }
 
         condition_ = std::make_unique<Condition>();
         condition_->kind = Condition::Kind::Enum;
-        condition_->discKey = detail::makeMemberKey(member);
+        condition_->discKey = std::move(key);
         condition_->depth = 1;
         condition_->getEnum = [member](const T& v) {
             return static_cast<int64_t>(detail::memberAccess(v, member));

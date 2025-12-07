@@ -17,7 +17,7 @@ struct Data {
     struct Bar {
         int x = 0;
         int y = 0;
-    } bar{};
+    } bar;
 
     struct Arr {
         int a = 1;
@@ -40,8 +40,10 @@ int main()
     data.add("i", &Data::i);
     data.add("m", &Data::m);
     data.add("v", &Data::v);
-    data.add("arr", &Data::arr);
-    data.merge(&Data::bar);  // merge Bar mapping into Data's top-level keys
+
+    auto& branch = data.on(&Data::m);
+    branch.eq(Mode::kDark).add("arr", &Data::arr);
+    branch.eq(Mode::kLight).add("bar", &Data::bar);
 
     auto& bar = schema.object<Data::Bar>("Bar");
     bar.add("x", &Data::Bar::x);
@@ -65,7 +67,7 @@ int main()
 
     Data payload{};
     payload.i = 42;
-    payload.m = Mode::kLight;
+    payload.m = Mode::kDark;
     payload.v = {2, 5};
     payload.bar.x = -1;
     payload.bar.y = 7;
