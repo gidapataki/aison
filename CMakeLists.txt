@@ -33,3 +33,10 @@ target_include_directories(sandbox PRIVATE include)
 target_link_libraries(sandbox PRIVATE jsoncpp_static)
 
 add_test(NAME sandbox COMMAND sandbox)
+
+add_executable(tests
+  tests/schema_tests.cpp
+)
+target_include_directories(tests PRIVATE include third_party)
+target_link_libraries(tests PRIVATE jsoncpp_static)
+add_test(NAME schema_tests COMMAND tests)
