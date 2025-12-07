@@ -10,6 +10,7 @@ enum class Mode {
 
 struct Data {
     int i{};
+    int j = 5;
     Mode m{};
     std::vector<int> v{};
 
@@ -39,6 +40,9 @@ int main()
     data.add("n", &Data::n);
     data.add("fa", &Data::f, &Data::Flat::a);
     data.add("fb", &Data::f, &Data::Flat::b);
+
+    auto& sub = data.addObject("legacy");
+    sub.add("j", &Data::j);
 
     auto& nested = schema.object<Data::Nested>();
     nested.add("x", &Data::Nested::x);

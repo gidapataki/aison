@@ -372,6 +372,14 @@ public:
         return *this;
     }
 
+    ObjectDef& addObject(const char* name)
+    {
+        nested_.push_back(Nested{});
+        auto& entry = nested_.back();
+        entry.name = name;
+        return entry.def;
+    }
+
     Json::Value encode(const T& value, Derived& schema) const
     {
         Json::Value out(Json::objectValue);
@@ -379,6 +387,10 @@ public:
             Json::Value encoded;
             f.encode(value, schema, encoded);
             out[f.name] = std::move(encoded);
+        }
+        for (const auto& n : nested_) {
+            Json::Value encoded = n.def.encode(value, schema);
+            out[n.name] = std::move(encoded);
         }
         return out;
     }
@@ -398,6 +410,15 @@ public:
                 return false;
             }
         }
+        for (const auto& n : nested_) {
+            if (!in.isMember(n.name)) {
+                continue;
+            }
+            const auto& nestedNode = in[n.name];
+            if (!n.def.decode(nestedNode, value, schema)) {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -409,6 +430,11 @@ private:
     };
 
     std::vector<Field> fields_;
+    struct Nested {
+        std::string name;
+        ObjectDef def;
+    };
+    std::vector<Nested> nested_;
 };
 
 namespace detail {
