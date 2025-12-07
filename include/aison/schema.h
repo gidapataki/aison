@@ -612,10 +612,6 @@ public:
                 return;
             }
             // guard against mixing merge with direct mapping of the same member
-            auto [it, inserted] = tracker.memberOwners.emplace(detail::makeMemberKey(member), "merge");
-            if (!inserted) {
-                errors.push_back(ctx + ": member merged and mapped elsewhere");
-            }
             def->validateInto(tracker, errors, schema, ctx);
         };
         merges_.push_back(std::move(m));
@@ -952,6 +948,8 @@ public:
         using MergeType = std::decay_t<decltype(detail::memberAccess(std::declval<T&>(), member))>;
 
         Merge m{};
+        m.parentKey = detail::makeMemberKey(member);
+        m.depth = 1;
         m.encode = [member](const T& value,
                             Derived& schema,
                             Json::Value& out,
@@ -996,18 +994,30 @@ public:
             }
             return span;
         };
-        m.validate = [member](detail::MappingTracker& tracker,
-                              std::vector<std::string>& errors,
-                              Derived& schema,
-                              const std::string& ctx) {
+        m.validate = [member, parentKey = m.parentKey, depth = m.depth](detail::MappingTracker& tracker,
+                                                                        std::vector<std::string>& errors,
+                                                                        Derived& schema,
+                                                                        const std::string& ctx) {
             auto* def = schema.template findArrayDef<MergeType>();
             if (!def) {
                 errors.push_back(ctx + ": no array mapping registered for merged type");
                 return;
             }
-            auto [it, inserted] = tracker.memberOwners.emplace(detail::makeMemberKey(member), "merge");
-            if (!inserted) {
+            auto [itParent, insertedParent] = tracker.memberOwners.emplace(parentKey, "merge");
+            if (!insertedParent) {
                 errors.push_back(ctx + ": member merged and mapped elsewhere");
+            }
+            auto rootIt = tracker.rootDepths.find(parentKey);
+            if (rootIt == tracker.rootDepths.end()) {
+                typename detail::MappingTracker::RootInfo info;
+                info.depth = depth;
+                info.fieldName = "merge";
+                tracker.rootDepths.emplace(parentKey, std::move(info));
+            } else {
+                auto& info = rootIt->second;
+                if ((info.depth == 1 && depth > 1) || (info.depth > 1 && depth == 1)) {
+                    errors.push_back(ctx + ": conflicting flattening for merged member and '" + info.fieldName + "'");
+                }
             }
             def->validateInto(tracker, errors, schema, ctx);
         };
@@ -1200,19 +1210,19 @@ public:
             }
             case ItemKind::Object: {
                 const std::string nestedCtx = ctx + "[" + std::to_string(position) + "]";
-                objectElements_[item.index].validate(errors, schema, nestedCtx);
+                objectElements_[item.index].validateInto(tracker, errors, schema, nestedCtx);
                 ++position;
                 break;
             }
             case ItemKind::Array: {
                 const std::string nestedCtx = ctx + "[" + std::to_string(position) + "]";
-                arrayElements_[item.index].validate(errors, schema, nestedCtx);
+                arrayElements_[item.index].validateInto(tracker, errors, schema, nestedCtx);
                 ++position;
                 break;
             }
             case ItemKind::Merge: {
                 const auto span = merges_[item.index].slotCount(schema);
-                merges_[item.index].validate(tracker, errors, schema, ctx);
+                merges_[item.index].validate(tracker, errors, schema, ctx + "[" + std::to_string(position) + "]");
                 position += span;
                 break;
             }
@@ -1239,6 +1249,8 @@ private:
     std::vector<ObjectDef<T, Derived>> objectElements_;
     std::vector<ArrayDef<T, Derived>> arrayElements_;
     struct Merge {
+        detail::MemberKey parentKey;
+        int depth = 1;
         std::function<void(const T&,
                            Derived&,
                            Json::Value&,
