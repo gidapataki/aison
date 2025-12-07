@@ -194,6 +194,7 @@ struct EnumConcept {
 template<typename Enum>
 struct EnumHolder : EnumConcept {
     EnumDef<Enum> def;
+    std::string name;
 };
 
 template<typename T, typename Derived>
@@ -316,6 +317,7 @@ struct StringAdapter {
 template<typename Enum>
 struct EnumAdapter {
     EnumDef<Enum>* def{};
+    const std::string* name{};
 
     template<typename Schema>
     void encode(Enum value,
@@ -329,7 +331,11 @@ struct EnumAdapter {
                 out = *name;
                 return;
             }
-            errors.push_back(ctx + ": unmapped enum value");
+            std::string msg = ctx + ": unmapped enum value";
+            if (name && !name->empty()) {
+                msg.append(" for enum ").append(*name);
+            }
+            errors.push_back(std::move(msg));
             return;
         }
         out = static_cast<int>(value);
@@ -343,11 +349,19 @@ struct EnumAdapter {
                 value = *decoded;
                 return true;
             }
-            errors.push_back(ctx + ": unknown enum label '" + in.asString() + "'");
+            std::string msg = ctx + ": unknown enum label '" + in.asString() + "'";
+            if (name && !name->empty()) {
+                msg.append(" for enum ").append(*name);
+            }
+            errors.push_back(std::move(msg));
             return false;
         }
         if (!in.isInt()) {
-            errors.push_back(ctx + ": expected enum as string or integer");
+            std::string msg = ctx + ": expected enum as string or integer";
+            if (name && !name->empty()) {
+                msg.append(" for enum ").append(*name);
+            }
+            errors.push_back(std::move(msg));
             return false;
         }
         value = static_cast<Enum>(in.asInt());
@@ -430,8 +444,13 @@ template<typename Derived, typename T>
 struct AdapterResolver<Derived, T, std::enable_if_t<std::is_enum_v<T>>> {
     static void install(Derived& schema)
     {
-        auto* def = schema.template findEnumDef<T>();
-        schema.template useAdapter<T>(EnumAdapter<T>{def});
+        auto* holder = schema.template findEnumHolder<T>();
+        EnumAdapter<T> adapter{};
+        if (holder) {
+            adapter.def = &holder->def;
+            adapter.name = &holder->name;
+        }
+        schema.template useAdapter<T>(std::move(adapter));
     }
 };
 
@@ -743,17 +762,22 @@ public:
     }
 
     template<typename T>
-    EnumDef<T>& enumString(std::string /*name*/)
+    EnumDef<T>& enumString(std::string name)
     {
         const auto id = getTypeId<T>();
         auto it = enums_.find(id);
         if (it == enums_.end()) {
             auto holder = std::make_unique<detail::EnumHolder<T>>();
+            holder->name = std::move(name);
             auto* ptr = &holder->def;
             enums_.emplace(id, std::move(holder));
             return *ptr;
         }
-        return static_cast<detail::EnumHolder<T>*>(it->second.get())->def;
+        auto* holderPtr = static_cast<detail::EnumHolder<T>*>(it->second.get());
+        if (!name.empty()) {
+            holderPtr->name = std::move(name);
+        }
+        return holderPtr->def;
     }
 
     ValidationResult validate()
@@ -874,6 +898,17 @@ public:
             return nullptr;
         }
         return &static_cast<detail::EnumHolder<T>*>(it->second.get())->def;
+    }
+
+    template<typename T>
+    detail::EnumHolder<T>* findEnumHolder()
+    {
+        const auto id = getTypeId<T>();
+        auto it = enums_.find(id);
+        if (it == enums_.end()) {
+            return nullptr;
+        }
+        return static_cast<detail::EnumHolder<T>*>(it->second.get());
     }
 
 public:
