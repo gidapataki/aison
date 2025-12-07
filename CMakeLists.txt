@@ -29,5 +29,7 @@ enable_testing()
 add_executable(sandbox
   sandbox/sandbox.cpp
 )
+target_include_directories(sandbox PRIVATE include)
+target_link_libraries(sandbox PRIVATE jsoncpp_static)
 
 add_test(NAME sandbox COMMAND sandbox)
