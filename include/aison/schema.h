@@ -32,6 +32,12 @@ struct TypeTag {};
 template<typename T, typename Derived>
 class ObjectDef;
 
+template<typename T, typename Derived>
+class ArrayDef;
+
+template<typename T, typename Derived>
+struct ArrayAdapter;
+
 template<typename Enum>
 class EnumDef
 {
@@ -184,6 +190,12 @@ struct AdapterResolver {
 template<typename Derived>
 struct ObjectConcept {
     virtual ~ObjectConcept() = default;
+    virtual void validate(std::vector<std::string>& errors, Derived& schema) const = 0;
+};
+
+template<typename Derived>
+struct ArrayConcept {
+    virtual ~ArrayConcept() = default;
     virtual void validate(std::vector<std::string>& errors, Derived& schema) const = 0;
 };
 
@@ -466,6 +478,11 @@ struct AdapterResolver<
             return;
         }
 
+        if (auto* arr = schema.template findArrayDef<T>()) {
+            schema.template useAdapter<T>(::aison::ArrayAdapter<T, Derived>{arr});
+            return;
+        }
+
         throw std::runtime_error("No object mapping registered for this type.");
     }
 };
@@ -683,6 +700,178 @@ private:
     std::vector<Nested> nested_;
 };
 
+template<typename T, typename Derived>
+class ArrayDef
+{
+public:
+    ArrayDef() = default;
+    explicit ArrayDef(std::string name)
+        : name_(std::move(name))
+    {}
+
+    template<typename... Members>
+    ArrayDef& addElement(Members... members)
+    {
+        static_assert(sizeof...(Members) >= 1, "Must provide at least one member pointer.");
+        static_assert((std::is_member_object_pointer_v<Members> && ...), "Only data members are supported.");
+
+        using Leaf = std::decay_t<decltype(detail::memberAccess(std::declval<T&>(), members...))>;
+
+        Element el{};
+        el.rootKey = detail::makeMemberKey(detail::firstOf(members...));
+        el.depth = static_cast<int>(sizeof...(Members));
+        el.key = detail::makeMemberKey(members...);
+        el.encode = [members...](const T& value,
+                                 Derived& schema,
+                                 Json::Value& out,
+                                 std::vector<std::string>& errors,
+                                 const std::string& ctx) {
+            auto&& ref = detail::memberAccess(value, members...);
+            schema.template encodeInto<Leaf>(ref, out, errors, ctx);
+        };
+        el.decode = [members...](const Json::Value& in,
+                                 T& value,
+                                 Derived& schema,
+                                 std::vector<std::string>& errors,
+                                 const std::string& ctx) {
+            auto&& ref = detail::memberAccess(value, members...);
+            return schema.template decodeInto<Leaf>(in, ref, errors, ctx);
+        };
+        el.validateAdapter = [](Derived& schema, std::vector<std::string>& errors, const std::string& ctx) {
+            schema.template ensureAdapterAvailable<Leaf>(errors, ctx);
+        };
+        elements_.push_back(std::move(el));
+        return *this;
+    }
+
+    void encode(const T& value,
+                Derived& schema,
+                Json::Value& out,
+                std::vector<std::string>& errors,
+                const std::string& ctx) const
+    {
+        out = Json::arrayValue;
+        for (std::size_t idx = 0; idx < elements_.size(); ++idx) {
+            Json::Value encoded;
+            const std::string elementCtx = ctx + "[" + std::to_string(idx) + "]";
+            elements_[idx].encode(value, schema, encoded, errors, elementCtx);
+            out.append(std::move(encoded));
+        }
+    }
+
+    bool decode(const Json::Value& in,
+                T& value,
+                Derived& schema,
+                std::vector<std::string>& errors,
+                const std::string& ctx) const
+    {
+        if (!in.isArray()) {
+            errors.push_back(ctx + ": expected array");
+            return false;
+        }
+        if (in.size() < elements_.size()) {
+            errors.push_back(ctx + ": array too small");
+            return false;
+        }
+        for (Json::ArrayIndex idx = 0; idx < elements_.size(); ++idx) {
+            const auto& node = in[idx];
+            const std::string elementCtx = ctx + "[" + std::to_string(idx) + "]";
+            if (!elements_[idx].decode(node, value, schema, errors, elementCtx)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void validate(std::vector<std::string>& errors, Derived& schema, const std::string& ctx) const
+    {
+        MappingTracker tracker;
+        validateInto(tracker, errors, schema, ctx);
+    }
+
+    void setName(std::string name) { name_ = std::move(name); }
+    const std::string& name() const { return name_; }
+
+private:
+    struct Element {
+        detail::MemberKey rootKey;
+        int depth = 1;
+        detail::MemberKey key;
+        std::function<void(const T&, Derived&, Json::Value&, std::vector<std::string>&, const std::string&)> encode;
+        std::function<bool(const Json::Value&, T&, Derived&, std::vector<std::string>&, const std::string&)> decode;
+        std::function<void(Derived&, std::vector<std::string>&, const std::string&)> validateAdapter;
+    };
+
+    struct MappingTracker {
+        std::unordered_map<detail::MemberKey, std::string, detail::MemberKeyHash> memberOwners;
+        struct RootInfo {
+            int depth = 0;
+            std::string fieldName;
+        };
+        std::unordered_map<detail::MemberKey, RootInfo, detail::MemberKeyHash> rootDepths;
+    };
+
+    void validateInto(MappingTracker& tracker,
+                      std::vector<std::string>& errors,
+                      Derived& schema,
+                      const std::string& ctx) const
+    {
+        for (std::size_t idx = 0; idx < elements_.size(); ++idx) {
+            const auto& el = elements_[idx];
+            auto [it, inserted] = tracker.memberOwners.emplace(el.key, "#" + std::to_string(idx));
+            if (!inserted) {
+                errors.push_back(ctx + ": member mapped multiple times (indexes " +
+                                 std::to_string(idx) + " and " + it->second + ")");
+            }
+
+            if (el.validateAdapter) {
+                const std::string elementCtx = ctx + "[" + std::to_string(idx) + "]";
+                el.validateAdapter(schema, errors, elementCtx);
+            }
+
+            auto rootIt = tracker.rootDepths.find(el.rootKey);
+            if (rootIt == tracker.rootDepths.end()) {
+                typename MappingTracker::RootInfo info;
+                info.depth = el.depth;
+                info.fieldName = "#" + std::to_string(idx);
+                tracker.rootDepths.emplace(el.rootKey, std::move(info));
+            } else {
+                auto& info = rootIt->second;
+                if ((info.depth == 1 && el.depth > 1) || (info.depth > 1 && el.depth == 1)) {
+                    errors.push_back(ctx + ": conflicting flattening for member used at indexes " +
+                                     info.fieldName + " and #" + std::to_string(idx));
+                }
+            }
+        }
+    }
+
+    std::string name_;
+    std::vector<Element> elements_;
+};
+
+template<typename T, typename Derived>
+struct ArrayAdapter {
+    ::aison::ArrayDef<T, Derived>* def{};
+
+    void encode(const T& value,
+                Json::Value& out,
+                Derived& schema,
+                std::vector<std::string>& errors,
+                const std::string& ctx) const
+    {
+        def->encode(value, schema, out, errors, ctx);
+    }
+
+    bool decode(const Json::Value& in,
+                T& value,
+                Derived& schema,
+                std::vector<std::string>& errors,
+                const std::string& ctx) const
+    {
+        return def->decode(in, value, schema, errors, ctx);
+    }
+};
+
 namespace detail {
 
 template<typename T, typename Derived>
@@ -703,6 +892,18 @@ struct ObjectHolder : ObjectConcept<Derived> {
                 const std::string& ctx) const
     {
         return def.decode(in, *static_cast<T*>(value), schema, errors, ctx);
+    }
+};
+
+template<typename T, typename Derived>
+struct ArrayHolder : ArrayConcept<Derived> {
+    ::aison::ArrayDef<T, Derived> def;
+    std::string name;
+
+    void validate(std::vector<std::string>& errors, Derived& schema) const override
+    {
+        std::string ctx = name.empty() ? std::string{"<array>"} : name;
+        def.validate(errors, schema, ctx);
     }
 };
 
@@ -739,6 +940,27 @@ public:
     }
 
     template<typename T>
+    ArrayDef<T, Derived>& array(std::string name)
+    {
+        const auto id = getTypeId<T>();
+        auto it = arrays_.find(id);
+        if (it == arrays_.end()) {
+            auto holder = std::make_unique<detail::ArrayHolder<T, Derived>>();
+            holder->name = std::move(name);
+            holder->def.setName(holder->name);
+            auto* def = &holder->def;
+            arrays_.emplace(id, std::move(holder));
+            return *def;
+        }
+        auto* holder = static_cast<detail::ArrayHolder<T, Derived>*>(it->second.get());
+        if (!name.empty()) {
+            holder->name = std::move(name);
+            holder->def.setName(holder->name);
+        }
+        return holder->def;
+    }
+
+    template<typename T>
     ObjectDef<T, Derived>& object(std::string name)
     {
         const auto id = getTypeId<T>();
@@ -749,7 +971,6 @@ public:
             holder->def.setName(holder->name);
             auto* def = &holder->def;
             objects_.emplace(id, std::move(holder));
-            installObjectAdapterIfMissing<T>(def);
             return *def;
         }
 
@@ -787,6 +1008,9 @@ public:
 
         for (auto& [_, obj] : objects_) {
             obj->validate(result.errors, self());
+        }
+        for (auto& [_, arr] : arrays_) {
+            arr->validate(result.errors, self());
         }
 
         return result;
@@ -831,7 +1055,11 @@ public:
             return;
         }
 
-        (void)ctx;
+        if (auto* arr = findArrayDef<T>()) {
+            arr->encode(value, self(), out, errors, ctx);
+            return;
+        }
+
         auto& adapter = this->template adapter<T>();
         adapter.encode(&value, out, self(), errors, ctx);
     }
@@ -844,6 +1072,10 @@ public:
     {
         if (auto* def = findObjectDef<T>()) {
             return def->decode(in, value, self(), errors, ctx);
+        }
+
+        if (auto* arr = findArrayDef<T>()) {
+            return arr->decode(in, value, self(), errors, ctx);
         }
 
         auto& adapter = this->template adapter<T>();
@@ -911,6 +1143,26 @@ public:
         return static_cast<detail::EnumHolder<T>*>(it->second.get());
     }
 
+    template<typename T>
+    detail::ArrayHolder<T, Derived>* findArrayHolder()
+    {
+        const auto id = getTypeId<T>();
+        auto it = arrays_.find(id);
+        if (it == arrays_.end()) {
+            return nullptr;
+        }
+        return static_cast<detail::ArrayHolder<T, Derived>*>(it->second.get());
+    }
+
+    template<typename T>
+    ArrayDef<T, Derived>* findArrayDef()
+    {
+        if (auto* holder = findArrayHolder<T>()) {
+            return &holder->def;
+        }
+        return nullptr;
+    }
+
 public:
     template<typename T>
     ObjectDef<T, Derived>* findObjectDef()
@@ -956,11 +1208,19 @@ private:
                 return holder->name;
             }
         }
+        auto arrayIt = arrays_.find(id);
+        if (arrayIt != arrays_.end()) {
+            auto* holder = static_cast<detail::ArrayHolder<T, Derived>*>(arrayIt->second.get());
+            if (!holder->name.empty()) {
+                return holder->name;
+            }
+        }
         return std::string{"<value>"};
     }
 
     std::unordered_map<TypeId, std::unique_ptr<detail::AdapterConcept<Derived>>> adapters_;
     std::unordered_map<TypeId, std::unique_ptr<detail::ObjectConcept<Derived>>> objects_;
+    std::unordered_map<TypeId, std::unique_ptr<detail::ArrayConcept<Derived>>> arrays_;
     std::unordered_map<TypeId, std::unique_ptr<detail::EnumConcept>> enums_;
 };
 

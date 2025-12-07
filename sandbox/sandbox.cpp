@@ -30,7 +30,7 @@ struct Data {
 
     struct Arr {
         int a = 1;
-        int b = 2;
+        int b = 7;
     } arr;
 };
 
@@ -52,6 +52,7 @@ int main()
     data.add("nz", &Data::n, &Data::Nested::z, &Data::Nested::Z::b);
     data.add("fa", &Data::f, &Data::Flat::a);
     data.add("fb", &Data::f, &Data::Flat::b);
+    data.add("arr", &Data::arr);
 
     auto& sub = data.subObject("legacy").subObject("l2");
     sub.add("j", &Data::j);
@@ -63,9 +64,11 @@ int main()
     // Enums can be mapped to strings; falls back to integer encoding when no mapping is present.
     auto& mode = schema.enumString<Mode>("Mode");
     mode.add("dark", Mode::kDark);
-    // mode.add("light", Mode::kLight);
+    mode.add("light", Mode::kLight);
 
-    //
+    auto& arr = schema.array<Data::Arr>("Arr");
+    arr.addElement(&Data::Arr::a);
+    arr.addElement(&Data::Arr::b);
 
     Data payload{};
     payload.i = 42;
