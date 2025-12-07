@@ -794,6 +794,45 @@ public:
         return *this;
     }
 
+    template<typename Member>
+    ObjectDef& on(Member member)
+    {
+        static_assert(std::is_member_object_pointer_v<Member>, "Discriminator must be a data member.");
+        using Disc = std::decay_t<decltype(detail::memberAccess(std::declval<T&>(), member))>;
+        static_assert(std::is_enum_v<Disc>, "Only enum discriminators are supported.");
+        if (condition_) {
+            throw std::runtime_error("Only one conditional discriminator allowed per object level.");
+        }
+
+        condition_ = std::make_unique<Condition>();
+        condition_->kind = Condition::Kind::Enum;
+        condition_->discKey = detail::makeMemberKey(member);
+        condition_->depth = 1;
+        condition_->getEnum = [member](const T& v) {
+            return static_cast<int64_t>(detail::memberAccess(v, member));
+        };
+        condition_->validateDiscriminator = [](Derived& schema, std::vector<std::string>& errors, const std::string& ctx) {
+            schema.template ensureAdapterAvailable<Disc>(errors, ctx);
+        };
+        return *this;
+    }
+
+    template<typename EnumValue>
+    ObjectDef& eq(EnumValue value)
+    {
+        static_assert(std::is_enum_v<EnumValue>, "eq(Enum) requires enum value");
+        if (!condition_ || condition_->kind != Condition::Kind::Enum) {
+            throw std::runtime_error("eq() must follow on(enum) in the same object");
+        }
+        typename Condition::Branch br;
+        br.label = std::to_string(static_cast<int64_t>(value));
+        br.predicate = [value, getter = condition_->getEnum](const T& v) {
+            return getter(v) == static_cast<int64_t>(value);
+        };
+        condition_->branches.push_back(std::move(br));
+        return condition_->branches.back().def;
+    }
+
     ObjectDef& subObject(const char* name)
     {
         nested_.push_back(Nested{});
@@ -851,6 +890,12 @@ public:
             // guard against mixing merge with direct mapping of the same member
             def->validateInto(tracker, errors, schema, ctx);
         };
+        m.hasCondition = [](Derived& schema) {
+            if (auto* def = schema.template findObjectDef<MergeType>()) {
+                return def->hasCondition();
+            }
+            return false;
+        };
         merges_.push_back(std::move(m));
         return *this;
     }
@@ -887,6 +932,23 @@ public:
         }
         for (const auto& m : merges_) {
             m.encode(value, schema, out, errors, ctx);
+        }
+        if (condition_) {
+            const typename Condition::Branch* matched = nullptr;
+            for (const auto& br : condition_->branches) {
+                if (br.predicate(value)) {
+                    matched = &br;
+                    break;
+                }
+            }
+            if (!matched) {
+                errors.push_back(ctx + ": no conditional branch matched discriminator");
+            } else {
+                Json::Value branchEncoded = matched->def.encode(value, schema, errors, ctx);
+                for (const auto& name : branchEncoded.getMemberNames()) {
+                    out[name] = branchEncoded[name];
+                }
+            }
         }
         return out;
     }
@@ -934,6 +996,22 @@ public:
                 return false;
             }
         }
+        if (condition_) {
+            const typename Condition::Branch* matched = nullptr;
+            for (const auto& br : condition_->branches) {
+                if (br.predicate(value)) {
+                    matched = &br;
+                    break;
+                }
+            }
+            if (!matched) {
+                errors.push_back(ctx + ": no conditional branch matched discriminator");
+                return false;
+            }
+            if (!matched->def.decode(in, value, schema, errors, ctx)) {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -946,12 +1024,15 @@ public:
     const std::string& name() const { return name_; }
     void setName(std::string name) { name_ = std::move(name); }
 
+    bool hasCondition() const { return static_cast<bool>(condition_); }
+
     void validateInto(
         detail::MappingTracker& tracker,
         std::vector<std::string>& errors,
         Derived& schema,
         const std::string& ctx) const
     {
+        bool conditionalSeen = hasCondition();
         for (const auto& f : fields_) {
             if (!tracker.usedKeys.insert(f.name).second) {
                 errors.push_back(ctx + ": duplicate key '" + f.name + "'");
@@ -1000,7 +1081,29 @@ public:
             n.def.validate(errors, schema, nestedCtx);
         }
         for (const auto& m : merges_) {
+            if (m.hasCondition && m.hasCondition(schema)) {
+                if (conditionalSeen) {
+                    errors.push_back(ctx + ": multiple conditionals at same level");
+                } else {
+                    conditionalSeen = true;
+                }
+            }
             m.validate(tracker, errors, schema, ctx);
+        }
+        if (condition_) {
+            if (condition_->branches.empty()) {
+                errors.push_back(ctx + ": conditional discriminator has no branches");
+            }
+            if (condition_->validateDiscriminator) {
+                condition_->validateDiscriminator(schema, errors, ctx);
+            }
+
+            auto baseTracker = tracker;
+            for (const auto& br : condition_->branches) {
+                auto branchTracker = baseTracker;
+                const std::string branchCtx = ctx + "[branch:" + br.label + "]";
+                br.def.validateInto(branchTracker, errors, schema, branchCtx);
+            }
         }
     }
 
@@ -1094,6 +1197,22 @@ private:
         std::function<void(Derived&, std::vector<std::string>&, const std::string&)>
             validateAdapter;
     };
+    struct Condition {
+        enum class Kind { Enum };
+        Kind kind{};
+        detail::MemberKey discKey;
+        int depth = 1;
+        std::function<int64_t(const T&)> getEnum;
+        std::function<void(Derived&, std::vector<std::string>&, const std::string&)> validateDiscriminator;
+
+        struct Branch {
+            std::string label;
+            std::function<bool(const T&)> predicate;
+            ObjectDef def;
+        };
+
+        std::vector<Branch> branches;
+    };
     std::string name_;
     std::vector<Field> fields_;
     struct Nested {
@@ -1118,8 +1237,10 @@ private:
         std::function<void(
             detail::MappingTracker&, std::vector<std::string>&, Derived&, const std::string&)>
             validate;
+        std::function<bool(Derived&)> hasCondition;
     };
     std::vector<Merge> merges_;
+    std::unique_ptr<Condition> condition_;
 };
 
 template<typename T, typename Derived>

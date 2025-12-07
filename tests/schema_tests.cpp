@@ -199,3 +199,90 @@ TEST_CASE("validate fails when adapter for nested type is missing")
     CHECK_FALSE(vs);
     CHECK_FALSE(vs.errors.empty());
 }
+
+TEST_CASE("enum-based conditional mapping encodes/decodes branches")
+{
+    enum class Kind { kInt, kStr };
+    struct Foo {
+        Kind kind{};
+        int i = 0;
+        std::string s;
+    };
+
+    TestSchema schema;
+    auto& foo = schema.object<Foo>("Foo");
+    foo.add("kind", &Foo::kind);
+    foo.on(&Foo::kind).eq(Kind::kInt).add("i", &Foo::i);
+    foo.eq(Kind::kStr).add("s", &Foo::s);
+
+    auto vs = schema.validate();
+    REQUIRE(vs);
+
+    Foo f{};
+    f.kind = Kind::kInt;
+    f.i = 7;
+    auto enc = vs->encodeResult(f);
+    REQUIRE(enc);
+    CHECK(enc.value["i"].asInt() == 7);
+    CHECK(enc.value.isMember("kind"));
+    CHECK_FALSE(enc.value.isMember("s"));
+
+    Foo round{};
+    auto dec = vs->decodeResult(enc.value, round);
+    CHECK(dec);
+    CHECK(round.kind == Kind::kInt);
+    CHECK(round.i == 7);
+}
+
+TEST_CASE("enum conditional rejects unknown branch at decode")
+{
+    enum class Kind { kInt, kStr };
+    struct Foo {
+        Kind kind{};
+        int i = 0;
+    };
+
+    TestSchema schema;
+    auto& foo = schema.object<Foo>("Foo");
+    foo.add("kind", &Foo::kind);
+    foo.on(&Foo::kind).eq(Kind::kInt).add("i", &Foo::i);  // no branch for kStr
+
+    auto vs = schema.validate();
+    REQUIRE(vs);
+
+    Json::Value node(Json::objectValue);
+    node["kind"] = static_cast<int>(Kind::kStr);  // unmapped branch
+    node["i"] = 3;
+
+    Foo out{};
+    auto res = vs->decodeResult(node, out, "foo");
+    CHECK_FALSE(res);
+    CHECK_FALSE(res.errors.empty());
+}
+
+TEST_CASE("multiple conditionals at same object level are rejected during validation")
+{
+    enum class Kind { kA, kB };
+    struct Inner {
+        Kind kind{};
+        int a = 0;
+    };
+    struct Outer {
+        Kind kind{};
+        Inner inner{};
+    };
+
+    TestSchema schema;
+    auto& inner = schema.object<Inner>("Inner");
+    inner.add("kind", &Inner::kind);
+    inner.on(&Inner::kind).eq(Kind::kA).add("a", &Inner::a);
+
+    auto& outer = schema.object<Outer>("Outer");
+    outer.add("kind", &Outer::kind);
+    outer.on(&Outer::kind).eq(Kind::kB);  // outer has its own conditional
+    outer.merge(&Outer::inner);           // merge brings another conditional -> error
+
+    auto vs = schema.validate();
+    CHECK_FALSE(vs);
+    CHECK_FALSE(vs.errors.empty());
+}
