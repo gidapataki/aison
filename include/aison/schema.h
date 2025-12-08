@@ -1104,6 +1104,9 @@ public:
             if (condition_->validateDiscriminator) {
                 condition_->validateDiscriminator(schema, errors, ctx);
             }
+            if (tracker.memberOwners.find(condition_->discKey) == tracker.memberOwners.end()) {
+                errors.push_back(ctx + ": conditional discriminator is not mapped in this object");
+            }
 
             auto baseTracker = tracker;
             for (const auto& br : condition_->branches) {
