@@ -185,10 +185,10 @@ template<typename T>
 constexpr bool alwaysFalse = false;
 
 template<typename T>
-struct is_std_vector : std::false_type {};
+struct IsStdVector : std::false_type {};
 
 template<typename T, typename Alloc>
-struct is_std_vector<std::vector<T, Alloc>> : std::true_type {};
+struct IsStdVector<std::vector<T, Alloc>> : std::true_type {};
 
 struct MemberKey {
     std::string bytes;
@@ -206,9 +206,9 @@ struct MemberKeyHash {
 template<typename Member>
 void appendMemberKey(Member member, std::string& out)
 {
-    const auto type_id = getTypeId<Member>();
+    const auto typeId = getTypeId<Member>();
     const unsigned char* raw = reinterpret_cast<const unsigned char*>(&member);
-    out.append(reinterpret_cast<const char*>(&type_id), sizeof(type_id));
+    out.append(reinterpret_cast<const char*>(&typeId), sizeof(typeId));
     out.push_back('#');
     out.append(reinterpret_cast<const char*>(raw), sizeof(Member));
     out.push_back(';');
@@ -722,7 +722,7 @@ template<typename Derived, typename T>
 struct AdapterResolver<
     Derived,
     T,
-    std::enable_if_t<(std::is_class_v<T> || std::is_union_v<T>) && !is_std_vector<T>::value>> {
+    std::enable_if_t<(std::is_class_v<T> || std::is_union_v<T>) && !IsStdVector<T>::value>> {
     static void install(Derived& schema)
     {
         if (auto* def = schema.template findObjectDef<T>()) {
@@ -1392,8 +1392,8 @@ public:
             }
             Json::Value merged(Json::arrayValue);
             def->encode(detail::memberAccess(value, member), schema, merged, errors, ctx);
-            for (Json::ArrayIndex i = 0; i < merged.size(); ++i) {
-                out.append(merged[i]);
+            for (const auto& element : merged) {
+                out.append(element);
                 ++pos;
             }
         };
@@ -1556,8 +1556,8 @@ public:
             } else {
                 Json::Value encoded;
                 matched->def.encode(value, schema, encoded, errors, ctx);
-                for (Json::ArrayIndex i = 0; i < encoded.size(); ++i) {
-                    out.append(encoded[i]);
+                for (const auto& element : encoded) {
+                    out.append(element);
                     ++pos;
                 }
             }
@@ -2115,7 +2115,7 @@ public:
             builder["indentation"] = "  ";
             auto writer = std::unique_ptr<Json::StreamWriter>(builder.newStreamWriter());
             writer->write(result.value, &std::cout);
-            std::cout << std::endl;
+            std::cout << '\n';
         }
         return result;
     }
