@@ -1273,9 +1273,15 @@ public:
     template<typename... Members>
     ArrayDef& addElement(Members... members)
     {
-        static_assert(sizeof...(Members) >= 1, "Must provide at least one member pointer.");
-        static_assert(
-            (std::is_member_object_pointer_v<Members> && ...), "Only data members are supported.");
+        static_assert(sizeof...(Members) >= 1, "Must provide at least one member pointer or accessor.");
+        if constexpr (sizeof...(Members) == 1) {
+            static_assert(
+                ((std::is_member_object_pointer_v<Members> ||
+                  std::is_invocable_v<Members, T&> || std::is_invocable_v<Members, const T&>) && ...),
+                "Member must be a data member or invocable accessor.");
+        } else {
+            static_assert((std::is_member_object_pointer_v<Members> && ...), "Only data members are supported.");
+        }
 
         using Leaf = std::decay_t<decltype(detail::memberAccess(std::declval<T&>(), members...))>;
 
@@ -1302,6 +1308,49 @@ public:
         elements_.push_back(std::move(el));
         items_.push_back(Item{ItemKind::Element, elements_.size() - 1});
         return *this;
+    }
+
+    template<typename Member>
+    ArrayDef& on(Member member)
+    {
+        static_assert(std::is_member_object_pointer_v<Member>, "Discriminator must be a data member.");
+        using Disc = std::decay_t<decltype(detail::memberAccess(std::declval<T&>(), member))>;
+        static_assert(std::is_enum_v<Disc>, "Only enum discriminators are supported.");
+        auto key = detail::makeMemberKey(member);
+        if (condition_) {
+            if (condition_->kind != Condition::Kind::Enum || condition_->discKey.bytes != key.bytes) {
+                condition_->schemaError = "Only one conditional discriminator allowed per array level.";
+            }
+            return *this;
+        }
+
+        condition_ = std::make_unique<Condition>();
+        condition_->kind = Condition::Kind::Enum;
+        condition_->discKey = std::move(key);
+        condition_->depth = 1;
+        condition_->getEnum = [member](const T& v) {
+            return static_cast<int64_t>(detail::memberAccess(v, member));
+        };
+        condition_->validateDiscriminator = [](Derived& schema, std::vector<std::string>& errors, const std::string& ctx) {
+            schema.template ensureAdapterAvailable<Disc>(errors, ctx);
+        };
+        return *this;
+    }
+
+    template<typename EnumValue>
+    ArrayDef& eq(EnumValue value)
+    {
+        static_assert(std::is_enum_v<EnumValue>, "eq(Enum) requires enum value");
+        if (!condition_ || condition_->kind != Condition::Kind::Enum) {
+            throw std::runtime_error("eq() must follow on(enum) in the same array");
+        }
+        typename Condition::Branch br;
+        br.label = std::to_string(static_cast<int64_t>(value));
+        br.predicate = [value, getter = condition_->getEnum](const T& v) {
+            return getter(v) == static_cast<int64_t>(value);
+        };
+        condition_->branches.push_back(std::move(br));
+        return condition_->branches.back().def;
     }
 
     ObjectDef<T, Derived>& subObject()
@@ -1404,27 +1453,46 @@ public:
             }
             return def->slotCount(schema);
         };
+        m.hasCondition = [](Derived& schema) {
+            if (auto* def = schema.template findArrayDef<MergeType>()) {
+                return def->hasCondition();
+            }
+            return false;
+        };
         merges_.push_back(std::move(m));
         items_.push_back(Item{ItemKind::Merge, merges_.size() - 1});
         return *this;
     }
 
-    Json::ArrayIndex slotCount(Derived& schema) const
+    Json::ArrayIndex baseSlotCount(Derived& schema) const
     {
         Json::ArrayIndex total = 0;
         for (const auto& item : items_) {
             switch (item.kind) {
-                case ItemKind::Element:
-                case ItemKind::Object:
-                case ItemKind::Array:
-                    ++total;
-                    break;
-                case ItemKind::Merge: {
-                    const auto span = merges_[item.index].slotCount(schema);
-                    total += span;
-                    break;
-                }
+            case ItemKind::Element:
+            case ItemKind::Object:
+            case ItemKind::Array:
+                ++total;
+                break;
+            case ItemKind::Merge: {
+                const auto span = merges_[item.index].slotCount(schema);
+                total += span;
+                break;
             }
+            }
+        }
+        return total;
+    }
+
+    Json::ArrayIndex slotCount(Derived& schema) const
+    {
+        Json::ArrayIndex total = baseSlotCount(schema);
+        if (condition_) {
+            Json::ArrayIndex maxBranch = 0;
+            for (const auto& br : condition_->branches) {
+                maxBranch = std::max(maxBranch, br.def.slotCount(schema));
+            }
+            total += maxBranch;
         }
         return total;
     }
@@ -1440,7 +1508,7 @@ public:
         Json::ArrayIndex pos = 0;
         for (const auto& item : items_) {
             switch (item.kind) {
-                case ItemKind::Element: {
+            case ItemKind::Element: {
                     Json::Value encoded;
                     const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
                     elements_[item.index].encode(value, schema, encoded, errors, elementCtx);
@@ -1464,9 +1532,28 @@ public:
                     ++pos;
                     break;
                 }
-                case ItemKind::Merge: {
-                    merges_[item.index].encode(value, schema, out, errors, ctx, pos);
+            case ItemKind::Merge: {
+                merges_[item.index].encode(value, schema, out, errors, ctx, pos);
+                break;
+            }
+            }
+        }
+        if (condition_) {
+            const typename Condition::Branch* matched = nullptr;
+            for (const auto& br : condition_->branches) {
+                if (br.predicate(value)) {
+                    matched = &br;
                     break;
+                }
+            }
+            if (!matched) {
+                errors.push_back(ctx + ": no conditional branch matched discriminator");
+            } else {
+                Json::Value encoded;
+                matched->def.encode(value, schema, encoded, errors, ctx);
+                for (Json::ArrayIndex i = 0; i < encoded.size(); ++i) {
+                    out.append(encoded[i]);
+                    ++pos;
                 }
             }
         }
@@ -1534,16 +1621,38 @@ public:
                     ++pos;
                     break;
                 }
-                case ItemKind::Merge: {
-                    const auto consumed = merges_[item.index].decode(
-                        in, pos, value, schema, errors, ctx + "[" + std::to_string(pos) + "]");
-                    if (consumed == 0) {
-                        return false;
-                    }
-                    pos += consumed;
+            case ItemKind::Merge: {
+                const auto consumed = merges_[item.index].decode(
+                    in, pos, value, schema, errors, ctx + "[" + std::to_string(pos) + "]");
+                if (consumed == 0) {
+                    return false;
+                }
+                pos += consumed;
+                break;
+            }
+            }
+        }
+        if (condition_) {
+            const typename Condition::Branch* matched = nullptr;
+            for (const auto& br : condition_->branches) {
+                if (br.predicate(value)) {
+                    matched = &br;
                     break;
                 }
             }
+            if (!matched) {
+                errors.push_back(ctx + ": no conditional branch matched discriminator");
+                return false;
+            }
+            const auto branchSlots = matched->def.slotCount(schema);
+            if (in.size() < pos + branchSlots) {
+                errors.push_back(ctx + ": array too small for conditional branch");
+                return false;
+            }
+            if (!matched->def.decodeRange(in, pos, value, schema, errors, ctx)) {
+                return false;
+            }
+            pos += branchSlots;
         }
         return true;
     }
@@ -1560,6 +1669,7 @@ public:
         Derived& schema,
         const std::string& ctx) const
     {
+        bool conditionalSeen = hasCondition();
         Json::ArrayIndex position = 0;
         for (const auto& item : items_) {
             switch (item.kind) {
@@ -1608,19 +1718,50 @@ public:
                     ++position;
                     break;
                 }
-                case ItemKind::Merge: {
-                    const auto span = merges_[item.index].slotCount(schema);
-                    merges_[item.index].validate(
-                        tracker, errors, schema, ctx + "[" + std::to_string(position) + "]");
-                    position += span;
-                    break;
+            case ItemKind::Merge: {
+                const auto span = merges_[item.index].slotCount(schema);
+                if (merges_[item.index].hasCondition && merges_[item.index].hasCondition(schema)) {
+                    if (conditionalSeen) {
+                        errors.push_back(ctx + ": multiple conditionals at same level");
+                    } else {
+                        conditionalSeen = true;
+                    }
                 }
+                merges_[item.index].validate(
+                    tracker, errors, schema, ctx + "[" + std::to_string(position) + "]");
+                position += span;
+                break;
             }
+            }
+        }
+        if (condition_) {
+            if (!condition_->schemaError.empty()) {
+                errors.push_back(ctx + ": " + condition_->schemaError);
+            }
+            if (condition_->branches.empty()) {
+                errors.push_back(ctx + ": conditional discriminator has no branches");
+            }
+            if (condition_->validateDiscriminator) {
+                condition_->validateDiscriminator(schema, errors, ctx);
+            }
+            if (tracker.memberOwners.find(condition_->discKey) == tracker.memberOwners.end()) {
+                errors.push_back(ctx + ": conditional discriminator is not mapped in this array");
+            }
+            auto baseTracker = tracker;
+            Json::ArrayIndex branchSlots = 0;
+            for (const auto& br : condition_->branches) {
+                auto branchTracker = baseTracker;
+                const std::string branchCtx = ctx + "[branch:" + br.label + "]";
+                br.def.validateInto(branchTracker, errors, schema, branchCtx);
+                branchSlots = std::max<Json::ArrayIndex>(branchSlots, br.def.slotCount(schema));
+            }
+            position += branchSlots;
         }
     }
 
     void setName(std::string name) { name_ = std::move(name); }
     const std::string& name() const { return name_; }
+    bool hasCondition() const { return static_cast<bool>(condition_); }
 
 private:
     struct Element {
@@ -1635,6 +1776,23 @@ private:
             decode;
         std::function<void(Derived&, std::vector<std::string>&, const std::string&)>
             validateAdapter;
+    };
+    struct Condition {
+        enum class Kind { Enum };
+        Kind kind{};
+        detail::MemberKey discKey;
+        int depth = 1;
+        std::function<int64_t(const T&)> getEnum;
+        std::function<void(Derived&, std::vector<std::string>&, const std::string&)> validateDiscriminator;
+        std::string schemaError;
+
+        struct Branch {
+            std::string label;
+            std::function<bool(const T&)> predicate;
+            ArrayDef def;
+        };
+
+        std::vector<Branch> branches;
     };
 
     std::string name_;
@@ -1665,8 +1823,10 @@ private:
             detail::MappingTracker&, std::vector<std::string>&, Derived&, const std::string&)>
             validate;
         std::function<Json::ArrayIndex(Derived&)> slotCount;
+        std::function<bool(Derived&)> hasCondition;
     };
     std::vector<Merge> merges_;
+    std::unique_ptr<Condition> condition_;
 };
 
 template<typename T, typename Derived>

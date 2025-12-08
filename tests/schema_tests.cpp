@@ -286,3 +286,54 @@ TEST_CASE("multiple conditionals at same object level are rejected during valida
     CHECK_FALSE(vs);
     CHECK_FALSE(vs.errors.empty());
 }
+
+TEST_CASE("array enum conditional encodes and decodes branches")
+{
+    enum class Kind { kA, kB };
+    struct Foo {
+        Kind kind{};
+        int a = 0;
+        int b = 0;
+    };
+
+    TestSchema schema;
+    auto& foo = schema.array<Foo>("FooArr");
+    foo.addElement(&Foo::kind);
+    foo.on(&Foo::kind).eq(Kind::kA).addElement(&Foo::a);
+    foo.eq(Kind::kB).addElement(&Foo::b);
+
+    auto vs = schema.validate();
+    REQUIRE(vs);
+
+    Foo in{};
+    in.kind = Kind::kA;
+    in.a = 11;
+    auto enc = vs->encodeResult(in);
+    REQUIRE(enc);
+    REQUIRE(enc.value.isArray());
+    CHECK(enc.value.size() == 2);
+    CHECK(enc.value[1].asInt() == 11);
+
+    Foo round{};
+    auto dec = vs->decodeResult(enc.value, round);
+    CHECK(dec);
+    CHECK(round.kind == Kind::kA);
+    CHECK(round.a == 11);
+}
+
+TEST_CASE("array conditional requires discriminator mapping")
+{
+    enum class Kind { kA, kB };
+    struct Foo {
+        Kind kind{};
+        int a = 0;
+    };
+
+    TestSchema schema;
+    auto& foo = schema.array<Foo>("FooArr");
+    foo.on(&Foo::kind).eq(Kind::kA).addElement(&Foo::a);  // discriminator never mapped
+
+    auto vs = schema.validate();
+    CHECK_FALSE(vs);
+    CHECK_FALSE(vs.errors.empty());
+}
