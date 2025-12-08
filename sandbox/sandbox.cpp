@@ -9,9 +9,15 @@ enum class Mode {
     kLight,
 };
 
+enum class Time {
+    kDay,
+    kNight,
+};
+
 struct Data {
     int i = 0;
     Mode m = {};
+    Time t = {};
     std::vector<int> v{};
 
     struct Bar {
@@ -39,11 +45,10 @@ int main()
     auto& data = schema.object<Data>("Data");
     data.add("i", &Data::i);
     data.add("m", &Data::m);
+    data.add("t", &Data::t);
     data.add("v", &Data::v);
-
-    auto& branch = data.on(&Data::m);
-    branch.eq(Mode::kDark).add("arr", &Data::arr);
-    branch.eq(Mode::kLight).add("bar", &Data::bar);
+    data.on(&Data::m).eq(Mode::kDark).add("arr", &Data::arr);
+    data.on(&Data::m).eq(Mode::kLight).merge(&Data::bar);
 
     auto& bar = schema.object<Data::Bar>("Bar");
     bar.add("x", &Data::Bar::x);
@@ -52,6 +57,10 @@ int main()
     auto& mode = schema.enumString<Mode>("Mode");
     mode.add("dark", Mode::kDark);
     mode.add("light", Mode::kLight);
+
+    auto& tm = schema.enumString<Time>("Time");
+    tm.add("dark", Time::kDay);
+    tm.add("light", Time::kNight);
 
     auto& arrN = schema.array<Data::Arr::N>("N");
     arrN.addElement(&Data::Arr::N::x);
@@ -67,7 +76,7 @@ int main()
 
     Data payload{};
     payload.i = 42;
-    payload.m = Mode::kDark;
+    payload.m = Mode::kLight;
     payload.v = {2, 5};
     payload.bar.x = -1;
     payload.bar.y = 7;

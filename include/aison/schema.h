@@ -803,7 +803,7 @@ public:
         auto key = detail::makeMemberKey(member);
         if (condition_) {
             if (condition_->kind != Condition::Kind::Enum || condition_->discKey.bytes != key.bytes) {
-                throw std::runtime_error("Only one conditional discriminator allowed per object level.");
+                condition_->schemaError = "Only one conditional discriminator allowed per object level.";
             }
             return *this;
         }
@@ -1095,6 +1095,9 @@ public:
             m.validate(tracker, errors, schema, ctx);
         }
         if (condition_) {
+            if (!condition_->schemaError.empty()) {
+                errors.push_back(ctx + ": " + condition_->schemaError);
+            }
             if (condition_->branches.empty()) {
                 errors.push_back(ctx + ": conditional discriminator has no branches");
             }
@@ -1208,6 +1211,7 @@ private:
         int depth = 1;
         std::function<int64_t(const T&)> getEnum;
         std::function<void(Derived&, std::vector<std::string>&, const std::string&)> validateDiscriminator;
+        std::string schemaError;
 
         struct Branch {
             std::string label;
