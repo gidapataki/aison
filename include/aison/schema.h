@@ -350,16 +350,19 @@ template<typename Derived>
 struct ObjectConcept {
     virtual ~ObjectConcept() = default;
     virtual void validate(std::vector<std::string>& errors, Derived& schema) const = 0;
+    virtual const std::string& name() const = 0;
 };
 
 template<typename Derived>
 struct ArrayConcept {
     virtual ~ArrayConcept() = default;
     virtual void validate(std::vector<std::string>& errors, Derived& schema) const = 0;
+    virtual const std::string& name() const = 0;
 };
 
 struct EnumConcept {
     virtual ~EnumConcept() = default;
+    virtual const std::string& name() const = 0;
 };
 
 struct VariantConcept {
@@ -369,7 +372,9 @@ struct VariantConcept {
 template<typename Enum>
 struct EnumHolder : EnumConcept {
     EnumDef<Enum> def;
-    std::string name;
+    std::string label;
+
+    const std::string& name() const override { return label; }
 };
 
 template<typename Variant>
@@ -707,7 +712,7 @@ struct AdapterResolver<Derived, T, std::enable_if_t<std::is_enum_v<T>>> {
         EnumAdapter<T> adapter{};
         if (holder) {
             adapter.def = &holder->def;
-            adapter.name = &holder->name;
+            adapter.name = &holder->label;
         }
         schema.template useAdapter<T>(std::move(adapter));
     }
@@ -1859,13 +1864,15 @@ namespace detail {
 template<typename T, typename Derived>
 struct ObjectHolder : ObjectConcept<Derived> {
     ::aison::ObjectDef<T, Derived> def;
-    std::string name;
+    std::string label;
 
     void validate(std::vector<std::string>& errors, Derived& schema) const override
     {
-        std::string ctx = name.empty() ? std::string{"<object>"} : name;
+        std::string ctx = label.empty() ? std::string{"<object>"} : label;
         def.validate(errors, schema, ctx);
     }
+
+    const std::string& name() const override { return label; }
 
     bool decode(
         const Json::Value& in,
@@ -1881,13 +1888,15 @@ struct ObjectHolder : ObjectConcept<Derived> {
 template<typename T, typename Derived>
 struct ArrayHolder : ArrayConcept<Derived> {
     ::aison::ArrayDef<T, Derived> def;
-    std::string name;
+    std::string label;
 
     void validate(std::vector<std::string>& errors, Derived& schema) const override
     {
-        std::string ctx = name.empty() ? std::string{"<array>"} : name;
+        std::string ctx = label.empty() ? std::string{"<array>"} : label;
         def.validate(errors, schema, ctx);
     }
+
+    const std::string& name() const override { return label; }
 };
 
 }  // namespace detail
@@ -1929,16 +1938,16 @@ public:
         auto it = arrays_.find(id);
         if (it == arrays_.end()) {
             auto holder = std::make_unique<detail::ArrayHolder<T, Derived>>();
-            holder->name = std::move(name);
-            holder->def.setName(holder->name);
+            holder->label = std::move(name);
+            holder->def.setName(holder->label);
             auto* def = &holder->def;
             arrays_.emplace(id, std::move(holder));
             return *def;
         }
         auto* holder = static_cast<detail::ArrayHolder<T, Derived>*>(it->second.get());
         if (!name.empty()) {
-            holder->name = std::move(name);
-            holder->def.setName(holder->name);
+            holder->label = std::move(name);
+            holder->def.setName(holder->label);
         }
         return holder->def;
     }
@@ -1950,8 +1959,8 @@ public:
         auto it = objects_.find(id);
         if (it == objects_.end()) {
             auto holder = std::make_unique<detail::ObjectHolder<T, Derived>>();
-            holder->name = std::move(name);
-            holder->def.setName(holder->name);
+            holder->label = std::move(name);
+            holder->def.setName(holder->label);
             auto* def = &holder->def;
             objects_.emplace(id, std::move(holder));
             return *def;
@@ -1959,8 +1968,8 @@ public:
 
         auto* holder = static_cast<detail::ObjectHolder<T, Derived>*>(it->second.get());
         if (!name.empty()) {
-            holder->name = std::move(name);
-            holder->def.setName(holder->name);
+            holder->label = std::move(name);
+            holder->def.setName(holder->label);
         }
         return holder->def;
     }
@@ -1972,14 +1981,14 @@ public:
         auto it = enums_.find(id);
         if (it == enums_.end()) {
             auto holder = std::make_unique<detail::EnumHolder<T>>();
-            holder->name = std::move(name);
+            holder->label = std::move(name);
             auto* ptr = &holder->def;
             enums_.emplace(id, std::move(holder));
             return *ptr;
         }
         auto* holderPtr = static_cast<detail::EnumHolder<T>*>(it->second.get());
         if (!name.empty()) {
-            holderPtr->name = std::move(name);
+            holderPtr->label = std::move(name);
         }
         return holderPtr->def;
     }
@@ -2008,11 +2017,28 @@ public:
         ValidationResult result;
         result.schema = &self();
 
+        std::unordered_map<std::string, std::string> rootNames;
+        auto checkName = [&result, &rootNames](const std::string& name, const std::string& kind) {
+            if (name.empty()) {
+                return;
+            }
+            auto [it, inserted] = rootNames.emplace(name, kind);
+            if (!inserted) {
+                result.errors.push_back(
+                    "duplicate root name '" + name + "' for " + kind + ", also used by " + it->second);
+            }
+        };
+
         for (auto& [_, obj] : objects_) {
+            checkName(obj->name(), "object");
             obj->validate(result.errors, self());
         }
         for (auto& [_, arr] : arrays_) {
+            checkName(arr->name(), "array");
             arr->validate(result.errors, self());
+        }
+        for (auto& [_, en] : enums_) {
+            checkName(en->name(), "enum");
         }
 
         return result;
@@ -2226,15 +2252,15 @@ private:
         auto it = objects_.find(id);
         if (it != objects_.end()) {
             auto* holder = static_cast<detail::ObjectHolder<T, Derived>*>(it->second.get());
-            if (!holder->name.empty()) {
-                return holder->name;
+            if (!holder->label.empty()) {
+                return holder->label;
             }
         }
         auto arrayIt = arrays_.find(id);
         if (arrayIt != arrays_.end()) {
             auto* holder = static_cast<detail::ArrayHolder<T, Derived>*>(arrayIt->second.get());
-            if (!holder->name.empty()) {
-                return holder->name;
+            if (!holder->label.empty()) {
+                return holder->label;
             }
         }
         return std::string{"<value>"};
