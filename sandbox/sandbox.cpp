@@ -14,6 +14,11 @@ enum class Time {
     kNight,
 };
 
+enum class Cmd {
+    kMove,
+    kLine,
+};
+
 struct Data {
     int i = 0;
     Mode m = {};
@@ -26,6 +31,7 @@ struct Data {
     } bar;
 
     struct Arr {
+        Cmd cmd = {};
         int a = 1;
         int b = 7;
         struct N {
@@ -59,8 +65,12 @@ int main()
     mode.add("light", Mode::kLight);
 
     auto& tm = schema.enumString<Time>("Time");
-    tm.add("dark", Time::kDay);
-    tm.add("light", Time::kNight);
+    tm.add("day", Time::kDay);
+    tm.add("night", Time::kNight);
+
+    auto& cmd = schema.enumString<Cmd>("Cmd");
+    cmd.add("move", Cmd::kMove);
+    cmd.add("line", Cmd::kLine);
 
     auto& arrN = schema.array<Data::Arr::N>("N");
     arrN.addElement(&Data::Arr::N::x);
@@ -68,21 +78,23 @@ int main()
     // Array mapping with nested object and array elements.
     auto& arr = schema.array<Data::Arr>("Arr");
     arr.merge(&Data::Arr::n);
-    arr.addElement(&Data::Arr::a);
-    arr.addElement(&Data::Arr::b);
+    arr.addElement(&Data::Arr::cmd);
+    arr.on(&Data::Arr::cmd).eq(Cmd::kMove).addElement(&Data::Arr::a);
+    arr.on(&Data::Arr::cmd).eq(Cmd::kLine).addElement(&Data::Arr::b);
 
     // arr.subObject().add("nx", &Data::Arr::n, &Data::Arr::N::x);
     // arr.subArray().addElement(&Data::Arr::n);
 
     Data payload{};
     payload.i = 42;
-    payload.m = Mode::kLight;
+    payload.m = Mode::kDark;
     payload.v = {2, 5};
     payload.bar.x = -1;
     payload.bar.y = 7;
     payload.arr.a = 1;
     payload.arr.b = 4;
     payload.arr.n.x = 9;
+    payload.arr.cmd = Cmd::kLine;
 
     auto vs = schema.validate();
     if (!vs) {
