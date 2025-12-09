@@ -173,8 +173,8 @@ TEST_CASE("unknown enum values report decode errors")
     REQUIRE(vs);
 
     Holder h{};
-    Json::Value node(Json::objectValue);
-    node["c"] = "green";
+    aison::backend::Value node = aison::backend::Value::object();
+    node.set("c", aison::backend::Value("green"));
 
     auto result = vs->decodeResult(node, h);
     CHECK_FALSE(result);
@@ -250,7 +250,7 @@ TEST_CASE("enum conditional rejects unknown branch at decode")
     auto vs = schema.validate();
     REQUIRE(vs);
 
-    Json::Value node(Json::objectValue);
+    aison::backend::Value node = aison::backend::Value::object();
     node["kind"] = static_cast<int>(Kind::kStr);  // unmapped branch
     node["i"] = 3;
 

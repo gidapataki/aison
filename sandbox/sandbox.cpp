@@ -87,7 +87,7 @@ int main()
 
     Data payload{};
     payload.i = 42;
-    payload.m = Mode::kDark;
+    payload.m = Mode::kLight;
     payload.v = {2, 5};
     payload.bar.x = -1;
     payload.bar.y = 7;
