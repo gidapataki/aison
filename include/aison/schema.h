@@ -18,11 +18,8 @@
 namespace aison {
 
 namespace backend {
-using ArrayIndex = Json::ArrayIndex;
 
-namespace detail {
-std::shared_ptr<void> makeJsonValue(Json::Value v);
-}  // namespace detail
+using ArrayIndex = std::size_t;
 
 struct VTable {
     std::shared_ptr<void> (*makeObject)();
@@ -52,17 +49,12 @@ struct VTable {
     int (*asInt)(const void*);
     double (*asDouble)(const void*);
     bool (*asBool)(const void*);
-    Json::LargestInt (*asLargestInt)(const void*);
 
     void (*assignString)(void*, const std::string&);
     void (*assignBool)(void*, bool);
     void (*assignInt)(void*, int);
-    void (*assignLargestInt)(void*, Json::LargestInt);
     void (*assignDouble)(void*, double);
     void (*assignValue)(void*, const void*);
-
-    Json::Value* (*rawJson)(void*);
-    const Json::Value* (*rawJsonConst)(const void*);
 };
 
 class Value
@@ -137,8 +129,6 @@ public:
     int asInt() const { return vt_->asInt(node_); }
     double asDouble() const { return vt_->asDouble(node_); }
     bool asBool() const { return vt_->asBool(node_); }
-    Json::LargestInt asLargestInt() const { return vt_->asLargestInt(node_); }
-
     Value& operator=(const std::string& v)
     {
         vt_->assignString(node_, v);
@@ -157,11 +147,6 @@ public:
     Value& operator=(int v)
     {
         vt_->assignInt(node_, v);
-        return *this;
-    }
-    Value& operator=(Json::LargestInt v)
-    {
-        vt_->assignLargestInt(node_, v);
         return *this;
     }
     Value& operator=(double v)
@@ -227,7 +212,9 @@ inline const VTable* jsoncppVTable()
         // isDouble
         [](const void* n) { return static_cast<const Json::Value*>(n)->isDouble(); },
         // size
-        [](const void* n) { return static_cast<const Json::Value*>(n)->size(); },
+        [](const void* n) {
+            return static_cast<ArrayIndex>(static_cast<const Json::Value*>(n)->size());
+        },
         // memberNames
         [](const void* n) { return static_cast<const Json::Value*>(n)->getMemberNames(); },
         // has
@@ -243,10 +230,12 @@ inline const VTable* jsoncppVTable()
             return &(*static_cast<const Json::Value*>(n))[key];
         },
         // indexIdx
-        [](void* n, ArrayIndex idx) -> void* { return &(*static_cast<Json::Value*>(n))[idx]; },
+        [](void* n, ArrayIndex idx) -> void* {
+            return &(*static_cast<Json::Value*>(n))[static_cast<Json::ArrayIndex>(idx)];
+        },
         // indexIdxConst
         [](const void* n, ArrayIndex idx) -> const void* {
-            return &(*static_cast<const Json::Value*>(n))[idx];
+            return &(*static_cast<const Json::Value*>(n))[static_cast<Json::ArrayIndex>(idx)];
         },
         // append
         [](void* n, const void* v) {
@@ -264,26 +253,18 @@ inline const VTable* jsoncppVTable()
         [](const void* n) { return static_cast<const Json::Value*>(n)->asDouble(); },
         // asBool
         [](const void* n) { return static_cast<const Json::Value*>(n)->asBool(); },
-        // asLargestInt
-        [](const void* n) { return static_cast<const Json::Value*>(n)->asLargestInt(); },
         // assignString
         [](void* n, const std::string& v) { *static_cast<Json::Value*>(n) = v; },
         // assignBool
         [](void* n, bool v) { *static_cast<Json::Value*>(n) = v; },
         // assignInt
         [](void* n, int v) { *static_cast<Json::Value*>(n) = v; },
-        // assignLargestInt
-        [](void* n, Json::LargestInt v) { *static_cast<Json::Value*>(n) = v; },
         // assignDouble
         [](void* n, double v) { *static_cast<Json::Value*>(n) = v; },
         // assignValue
         [](void* n, const void* v) {
             *static_cast<Json::Value*>(n) = *static_cast<const Json::Value*>(v);
         },
-        // raw
-        [](void* n) { return static_cast<Json::Value*>(n); },
-        // raw const
-        [](const void* n) { return static_cast<const Json::Value*>(n); },
     };
     return &vt;
 }
@@ -297,10 +278,41 @@ inline const VTable* Value::defaultVTable()
 
 inline void writeJson(const Value& v, std::ostream& os)
 {
+    std::function<Json::Value(const Value&)> build = [&](const Value& node) -> Json::Value {
+        if (node.isObject()) {
+            Json::Value obj(Json::objectValue);
+            for (const auto& name : node.memberNames()) {
+                obj[name] = build(node[name]);
+            }
+            return obj;
+        }
+        if (node.isArray()) {
+            Json::Value arr(Json::arrayValue);
+            for (backend::ArrayIndex i = 0; i < node.size(); ++i) {
+                arr[static_cast<Json::ArrayIndex>(i)] = build(node[i]);
+            }
+            return arr;
+        }
+        if (node.isString()) {
+            return Json::Value(node.asString());
+        }
+        if (node.isBool()) {
+            return Json::Value(node.asBool());
+        }
+        if (node.isIntegral()) {
+            return Json::Value(node.asInt());
+        }
+        if (node.isDouble()) {
+            return Json::Value(node.asDouble());
+        }
+        return Json::Value();
+    };
+
+    auto jsonVal = build(v);
     Json::StreamWriterBuilder builder;
     builder["indentation"] = "  ";
     auto writer = std::unique_ptr<Json::StreamWriter>(builder.newStreamWriter());
-    writer->write(*v.vt_->rawJsonConst(v.node_), &os);
+    writer->write(jsonVal, &os);
 }
 }  // namespace backend
 
@@ -717,7 +729,7 @@ struct ValueAdapter {
             errors.push_back(ctx + ": expected integer");
             return false;
         }
-        value = static_cast<T>(in.asLargestInt());
+        value = static_cast<T>(in.asInt());
         return true;
     }
 };
