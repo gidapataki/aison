@@ -12,142 +12,310 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
-#include <vector>
 #include <variant>
+#include <vector>
 
 namespace aison {
 
 namespace backend {
 using ArrayIndex = Json::ArrayIndex;
 
-class Value {
+namespace detail {
+std::shared_ptr<void> makeJsonValue(Json::Value v);
+}  // namespace detail
+
+struct VTable {
+    std::shared_ptr<void> (*makeObject)();
+    std::shared_ptr<void> (*makeArray)();
+
+    bool (*isObject)(const void*);
+    bool (*isArray)(const void*);
+    bool (*isString)(const void*);
+    bool (*isBool)(const void*);
+    bool (*isIntegral)(const void*);
+    bool (*isInt)(const void*);
+    bool (*isDouble)(const void*);
+
+    ArrayIndex (*size)(const void*);
+    std::vector<std::string> (*memberNames)(const void*);
+    bool (*has)(const void*, const std::string&);
+
+    void* (*indexKey)(void*, const std::string&);
+    const void* (*indexKeyConst)(const void*, const std::string&);
+    void* (*indexIdx)(void*, ArrayIndex);
+    const void* (*indexIdxConst)(const void*, ArrayIndex);
+
+    void (*append)(void*, const void*);
+    void (*set)(void*, const std::string&, const void*);
+
+    std::string (*asString)(const void*);
+    int (*asInt)(const void*);
+    double (*asDouble)(const void*);
+    bool (*asBool)(const void*);
+    Json::LargestInt (*asLargestInt)(const void*);
+
+    void (*assignString)(void*, const std::string&);
+    void (*assignBool)(void*, bool);
+    void (*assignInt)(void*, int);
+    void (*assignLargestInt)(void*, Json::LargestInt);
+    void (*assignDouble)(void*, double);
+    void (*assignValue)(void*, const void*);
+
+    Json::Value* (*rawJson)(void*);
+    const Json::Value* (*rawJsonConst)(const void*);
+};
+
+class Value
+{
 public:
     Value()
-        : storage_(std::make_shared<Json::Value>())
-        , node_(storage_.get())
-    {}
+        : vt_(defaultVTable())
+    {
+        storage_ = vt_->makeObject();
+        node_ = storage_.get();
+    }
 
     explicit Value(const char* v)
-        : storage_(std::make_shared<Json::Value>(v))
-        , node_(storage_.get())
+        : Value(std::string(v))
     {}
 
     explicit Value(const std::string& v)
-        : storage_(std::make_shared<Json::Value>(v))
-        , node_(storage_.get())
-    {}
+        : vt_(defaultVTable())
+    {
+        storage_ = vt_->makeObject();
+        node_ = storage_.get();
+        vt_->assignString(node_, v);
+    }
 
     explicit Value(const Json::Value& v)
-        : storage_(std::make_shared<Json::Value>(v))
-        , node_(storage_.get())
-    {}
+        : vt_(defaultVTable())
+    {
+        storage_ = backend::detail::makeJsonValue(v);
+        node_ = storage_.get();
+    }
 
     explicit Value(Json::Value&& v)
-        : storage_(std::make_shared<Json::Value>(std::move(v)))
-        , node_(storage_.get())
-    {}
+        : vt_(defaultVTable())
+    {
+        storage_ = backend::detail::makeJsonValue(std::move(v));
+        node_ = storage_.get();
+    }
 
     explicit Value(Json::ValueType type)
-        : storage_(std::make_shared<Json::Value>(type))
-        , node_(storage_.get())
-    {}
+        : vt_(defaultVTable())
+    {
+        storage_ = backend::detail::makeJsonValue(Json::Value(type));
+        node_ = storage_.get();
+    }
 
-    static Value object() { return Value(Json::objectValue); }
-    static Value array() { return Value(Json::arrayValue); }
+    static Value object()
+    {
+        Value v;
+        v.storage_ = v.vt_->makeObject();
+        v.node_ = v.storage_.get();
+        return v;
+    }
+    static Value array()
+    {
+        Value v;
+        v.storage_ = v.vt_->makeArray();
+        v.node_ = v.storage_.get();
+        return v;
+    }
 
-    bool isObject() const { return node_->isObject(); }
-    bool isArray() const { return node_->isArray(); }
-    bool isString() const { return node_->isString(); }
-    bool isBool() const { return node_->isBool(); }
-    bool isIntegral() const { return node_->isIntegral(); }
-    bool isInt() const { return node_->isInt(); }
-    bool isDouble() const { return node_->isDouble(); }
+    bool isObject() const { return vt_->isObject(node_); }
+    bool isArray() const { return vt_->isArray(node_); }
+    bool isString() const { return vt_->isString(node_); }
+    bool isBool() const { return vt_->isBool(node_); }
+    bool isIntegral() const { return vt_->isIntegral(node_); }
+    bool isInt() const { return vt_->isInt(node_); }
+    bool isDouble() const { return vt_->isDouble(node_); }
 
     Value operator[](const std::string& key)
     {
-        return Value(storage_, &((*node_)[key]));
+        return Value(vt_, storage_, vt_->indexKey(node_, key));
     }
-    Value operator[](ArrayIndex idx)
-    {
-        return Value(storage_, &((*node_)[idx]));
-    }
+    Value operator[](ArrayIndex idx) { return Value(vt_, storage_, vt_->indexIdx(node_, idx)); }
     Value operator[](const std::string& key) const
     {
-        return Value(storage_, &((*node_)[key]));
+        return Value(vt_, storage_, vt_->indexKeyConst(node_, key));
     }
     Value operator[](ArrayIndex idx) const
     {
-        return Value(storage_, &((*node_)[idx]));
+        return Value(vt_, storage_, vt_->indexIdxConst(node_, idx));
     }
 
-    void append(const Value& value) { node_->append(*value.node_); }
-    void set(const std::string& key, const Value& value) { (*node_)[key] = *value.node_; }
+    void append(const Value& value) { vt_->append(node_, value.node_); }
+    void set(const std::string& key, const Value& value) { vt_->set(node_, key, value.node_); }
 
-    bool has(const std::string& key) const { return node_->isMember(key); }
-    bool isMember(const std::string& key) const { return node_->isMember(key); }
-    std::vector<std::string> memberNames() const { return node_->getMemberNames(); }
+    bool has(const std::string& key) const { return vt_->has(node_, key); }
+    bool isMember(const std::string& key) const { return vt_->has(node_, key); }
+    std::vector<std::string> memberNames() const { return vt_->memberNames(node_); }
 
-    ArrayIndex size() const { return node_->size(); }
+    ArrayIndex size() const { return vt_->size(node_); }
 
-    std::string asString() const { return node_->asString(); }
-    int asInt() const { return node_->asInt(); }
-    double asDouble() const { return node_->asDouble(); }
-    bool asBool() const { return node_->asBool(); }
-    Json::LargestInt asLargestInt() const { return node_->asLargestInt(); }
+    std::string asString() const { return vt_->asString(node_); }
+    int asInt() const { return vt_->asInt(node_); }
+    double asDouble() const { return vt_->asDouble(node_); }
+    bool asBool() const { return vt_->asBool(node_); }
+    Json::LargestInt asLargestInt() const { return vt_->asLargestInt(node_); }
 
     Value& operator=(const std::string& v)
     {
-        *node_ = v;
+        vt_->assignString(node_, v);
         return *this;
     }
     Value& operator=(const char* v)
     {
-        *node_ = v;
+        vt_->assignString(node_, v);
         return *this;
     }
     Value& operator=(bool v)
     {
-        *node_ = v;
+        vt_->assignBool(node_, v);
         return *this;
     }
     Value& operator=(int v)
     {
-        *node_ = v;
+        vt_->assignInt(node_, v);
         return *this;
     }
     Value& operator=(Json::LargestInt v)
     {
-        *node_ = v;
+        vt_->assignLargestInt(node_, v);
         return *this;
     }
     Value& operator=(double v)
     {
-        *node_ = v;
+        vt_->assignDouble(node_, v);
         return *this;
     }
     Value& operator=(const Value& other)
     {
-        *node_ = *other.node_;
+        vt_->assignValue(node_, other.node_);
         return *this;
     }
 
-    Json::Value::const_iterator begin() const { return node_->begin(); }
-    Json::Value::const_iterator end() const { return node_->end(); }
-    Json::Value::iterator begin() { return node_->begin(); }
-    Json::Value::iterator end() { return node_->end(); }
-
-    Json::Value& raw() { return *node_; }
-    const Json::Value& raw() const { return *node_; }
+    const Json::Value& raw() const { return *vt_->rawJsonConst(node_); }
+    Json::Value& raw() { return *vt_->rawJson(node_); }
 
 private:
-    Value(std::shared_ptr<Json::Value> storage, Json::Value* node)
-        : storage_(std::move(storage))
+    Value(const VTable* vt, std::shared_ptr<void> storage, void* node)
+        : vt_(vt)
+        , storage_(std::move(storage))
         , node_(node)
     {}
 
-    std::shared_ptr<Json::Value> storage_;
-    Json::Value* node_{};
+    Value(const VTable* vt, std::shared_ptr<void> storage, const void* node)
+        : vt_(vt)
+        , storage_(std::move(storage))
+        , node_(const_cast<void*>(node))
+    {}
+
+    static const VTable* defaultVTable();
+
+    const VTable* vt_{};
+    std::shared_ptr<void> storage_;
+    void* node_{};
 };
+
+namespace detail {
+// JsonCpp backend implementation of VTable
+inline std::shared_ptr<void> makeJsonValue(Json::Value v)
+{
+    return std::shared_ptr<void>(
+        new Json::Value(std::move(v)), [](void* p) { delete static_cast<Json::Value*>(p); });
+}
+
+inline const VTable* jsoncppVTable()
+{
+    static VTable vt{
+        // makeObject
+        []() { return makeJsonValue(Json::Value(Json::objectValue)); },
+        // makeArray
+        []() { return makeJsonValue(Json::Value(Json::arrayValue)); },
+        // isObject
+        [](const void* n) { return static_cast<const Json::Value*>(n)->isObject(); },
+        // isArray
+        [](const void* n) { return static_cast<const Json::Value*>(n)->isArray(); },
+        // isString
+        [](const void* n) { return static_cast<const Json::Value*>(n)->isString(); },
+        // isBool
+        [](const void* n) { return static_cast<const Json::Value*>(n)->isBool(); },
+        // isIntegral
+        [](const void* n) { return static_cast<const Json::Value*>(n)->isIntegral(); },
+        // isInt
+        [](const void* n) { return static_cast<const Json::Value*>(n)->isInt(); },
+        // isDouble
+        [](const void* n) { return static_cast<const Json::Value*>(n)->isDouble(); },
+        // size
+        [](const void* n) { return static_cast<const Json::Value*>(n)->size(); },
+        // memberNames
+        [](const void* n) { return static_cast<const Json::Value*>(n)->getMemberNames(); },
+        // has
+        [](const void* n, const std::string& key) {
+            return static_cast<const Json::Value*>(n)->isMember(key);
+        },
+        // indexKey (mutable)
+        [](void* n, const std::string& key) -> void* {
+            return &(*static_cast<Json::Value*>(n))[key];
+        },
+        // indexKeyConst
+        [](const void* n, const std::string& key) -> const void* {
+            return &(*static_cast<const Json::Value*>(n))[key];
+        },
+        // indexIdx
+        [](void* n, ArrayIndex idx) -> void* { return &(*static_cast<Json::Value*>(n))[idx]; },
+        // indexIdxConst
+        [](const void* n, ArrayIndex idx) -> const void* {
+            return &(*static_cast<const Json::Value*>(n))[idx];
+        },
+        // append
+        [](void* n, const void* v) {
+            static_cast<Json::Value*>(n)->append(*static_cast<const Json::Value*>(v));
+        },
+        // set
+        [](void* n, const std::string& key, const void* v) {
+            (*static_cast<Json::Value*>(n))[key] = *static_cast<const Json::Value*>(v);
+        },
+        // asString
+        [](const void* n) { return static_cast<const Json::Value*>(n)->asString(); },
+        // asInt
+        [](const void* n) { return static_cast<const Json::Value*>(n)->asInt(); },
+        // asDouble
+        [](const void* n) { return static_cast<const Json::Value*>(n)->asDouble(); },
+        // asBool
+        [](const void* n) { return static_cast<const Json::Value*>(n)->asBool(); },
+        // asLargestInt
+        [](const void* n) { return static_cast<const Json::Value*>(n)->asLargestInt(); },
+        // assignString
+        [](void* n, const std::string& v) { *static_cast<Json::Value*>(n) = v; },
+        // assignBool
+        [](void* n, bool v) { *static_cast<Json::Value*>(n) = v; },
+        // assignInt
+        [](void* n, int v) { *static_cast<Json::Value*>(n) = v; },
+        // assignLargestInt
+        [](void* n, Json::LargestInt v) { *static_cast<Json::Value*>(n) = v; },
+        // assignDouble
+        [](void* n, double v) { *static_cast<Json::Value*>(n) = v; },
+        // assignValue
+        [](void* n, const void* v) {
+            *static_cast<Json::Value*>(n) = *static_cast<const Json::Value*>(v);
+        },
+        // raw
+        [](void* n) { return static_cast<Json::Value*>(n); },
+        // raw const
+        [](const void* n) { return static_cast<const Json::Value*>(n); },
+    };
+    return &vt;
+}
+
+}  // namespace detail
+
+inline const VTable* Value::defaultVTable()
+{
+    return detail::jsoncppVTable();
+}
 }  // namespace backend
 
 using TypeId = std::uintptr_t;
@@ -598,7 +766,8 @@ struct FloatingAdapter {
 struct BoolAdapter {
     template<typename Schema>
     void encode(
-        bool value, backend::Value& out, Schema&, std::vector<std::string>&, const std::string&) const
+        bool value, backend::Value& out, Schema&, std::vector<std::string>&, const std::string&)
+        const
     {
         out = value;
     }
@@ -652,11 +821,12 @@ struct StringAdapter {
 template<typename Variant>
 struct VariantTagAdapter {
     template<typename Schema>
-    void encode(const VariantTag<Variant>& tag,
-                backend::Value& out,
-                Schema& schema,
-                std::vector<std::string>& errors,
-                const std::string& ctx) const
+    void encode(
+        const VariantTag<Variant>& tag,
+        backend::Value& out,
+        Schema& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         if (!tag.var) {
             errors.push_back(ctx + ": null variant pointer");
@@ -675,11 +845,12 @@ struct VariantTagAdapter {
     }
 
     template<typename Schema>
-    bool decode(const backend::Value& in,
-                VariantTag<Variant> tag,
-                Schema& schema,
-                std::vector<std::string>& errors,
-                const std::string& ctx) const
+    bool decode(
+        const backend::Value& in,
+        VariantTag<Variant> tag,
+        Schema& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
     {
         if (!tag.var) {
             errors.push_back(ctx + ": null variant pointer");
@@ -935,13 +1106,16 @@ public:
     template<typename Member>
     ObjectDef& on(Member member)
     {
-        static_assert(std::is_member_object_pointer_v<Member>, "Discriminator must be a data member.");
+        static_assert(
+            std::is_member_object_pointer_v<Member>, "Discriminator must be a data member.");
         using Disc = std::decay_t<decltype(detail::memberAccess(std::declval<T&>(), member))>;
         static_assert(std::is_enum_v<Disc>, "Only enum discriminators are supported.");
         auto key = detail::makeMemberKey(member);
         if (condition_) {
-            if (condition_->kind != Condition::Kind::Enum || condition_->discKey.bytes != key.bytes) {
-                condition_->schemaError = "Only one conditional discriminator allowed per object level.";
+            if (condition_->kind != Condition::Kind::Enum || condition_->discKey.bytes != key.bytes)
+            {
+                condition_->schemaError =
+                    "Only one conditional discriminator allowed per object level.";
             }
             return *this;
         }
@@ -953,7 +1127,8 @@ public:
         condition_->getEnum = [member](const T& v) {
             return static_cast<int64_t>(detail::memberAccess(v, member));
         };
-        condition_->validateDiscriminator = [](Derived& schema, std::vector<std::string>& errors, const std::string& ctx) {
+        condition_->validateDiscriminator = [](Derived& schema, std::vector<std::string>& errors,
+                                               const std::string& ctx) {
             schema.template ensureAdapterAvailable<Disc>(errors, ctx);
         };
         return *this;
@@ -1351,7 +1526,8 @@ private:
         detail::MemberKey discKey;
         int depth = 1;
         std::function<int64_t(const T&)> getEnum;
-        std::function<void(Derived&, std::vector<std::string>&, const std::string&)> validateDiscriminator;
+        std::function<void(Derived&, std::vector<std::string>&, const std::string&)>
+            validateDiscriminator;
         std::string schemaError;
 
         struct Branch {
@@ -1411,14 +1587,18 @@ public:
     template<typename... Members>
     ArrayDef& addElement(Members... members)
     {
-        static_assert(sizeof...(Members) >= 1, "Must provide at least one member pointer or accessor.");
+        static_assert(
+            sizeof...(Members) >= 1, "Must provide at least one member pointer or accessor.");
         if constexpr (sizeof...(Members) == 1) {
             static_assert(
-                ((std::is_member_object_pointer_v<Members> ||
-                  std::is_invocable_v<Members, T&> || std::is_invocable_v<Members, const T&>) && ...),
+                ((std::is_member_object_pointer_v<Members> || std::is_invocable_v<Members, T&> ||
+                  std::is_invocable_v<Members, const T&>) &&
+                 ...),
                 "Member must be a data member or invocable accessor.");
         } else {
-            static_assert((std::is_member_object_pointer_v<Members> && ...), "Only data members are supported.");
+            static_assert(
+                (std::is_member_object_pointer_v<Members> && ...),
+                "Only data members are supported.");
         }
 
         using Leaf = std::decay_t<decltype(detail::memberAccess(std::declval<T&>(), members...))>;
@@ -1451,13 +1631,16 @@ public:
     template<typename Member>
     ArrayDef& on(Member member)
     {
-        static_assert(std::is_member_object_pointer_v<Member>, "Discriminator must be a data member.");
+        static_assert(
+            std::is_member_object_pointer_v<Member>, "Discriminator must be a data member.");
         using Disc = std::decay_t<decltype(detail::memberAccess(std::declval<T&>(), member))>;
         static_assert(std::is_enum_v<Disc>, "Only enum discriminators are supported.");
         auto key = detail::makeMemberKey(member);
         if (condition_) {
-            if (condition_->kind != Condition::Kind::Enum || condition_->discKey.bytes != key.bytes) {
-                condition_->schemaError = "Only one conditional discriminator allowed per array level.";
+            if (condition_->kind != Condition::Kind::Enum || condition_->discKey.bytes != key.bytes)
+            {
+                condition_->schemaError =
+                    "Only one conditional discriminator allowed per array level.";
             }
             return *this;
         }
@@ -1469,7 +1652,8 @@ public:
         condition_->getEnum = [member](const T& v) {
             return static_cast<int64_t>(detail::memberAccess(v, member));
         };
-        condition_->validateDiscriminator = [](Derived& schema, std::vector<std::string>& errors, const std::string& ctx) {
+        condition_->validateDiscriminator = [](Derived& schema, std::vector<std::string>& errors,
+                                               const std::string& ctx) {
             schema.template ensureAdapterAvailable<Disc>(errors, ctx);
         };
         return *this;
@@ -1531,8 +1715,8 @@ public:
             }
         };
         m.decode = [member](
-                       const backend::Value& in, backend::ArrayIndex start, T& value, Derived& schema,
-                       std::vector<std::string>& errors,
+                       const backend::Value& in, backend::ArrayIndex start, T& value,
+                       Derived& schema, std::vector<std::string>& errors,
                        const std::string& ctx) -> backend::ArrayIndex {
             auto* def = schema.template findArrayDef<MergeType>();
             if (!def) {
@@ -1607,16 +1791,16 @@ public:
         backend::ArrayIndex total = 0;
         for (const auto& item : items_) {
             switch (item.kind) {
-            case ItemKind::Element:
-            case ItemKind::Object:
-            case ItemKind::Array:
-                ++total;
-                break;
-            case ItemKind::Merge: {
-                const auto span = merges_[item.index].slotCount(schema);
-                total += span;
-                break;
-            }
+                case ItemKind::Element:
+                case ItemKind::Object:
+                case ItemKind::Array:
+                    ++total;
+                    break;
+                case ItemKind::Merge: {
+                    const auto span = merges_[item.index].slotCount(schema);
+                    total += span;
+                    break;
+                }
             }
         }
         return total;
@@ -1646,7 +1830,7 @@ public:
         backend::ArrayIndex pos = 0;
         for (const auto& item : items_) {
             switch (item.kind) {
-            case ItemKind::Element: {
+                case ItemKind::Element: {
                     backend::Value encoded;
                     const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
                     elements_[item.index].encode(value, schema, encoded, errors, elementCtx);
@@ -1670,10 +1854,10 @@ public:
                     ++pos;
                     break;
                 }
-            case ItemKind::Merge: {
-                merges_[item.index].encode(value, schema, out, errors, ctx, pos);
-                break;
-            }
+                case ItemKind::Merge: {
+                    merges_[item.index].encode(value, schema, out, errors, ctx, pos);
+                    break;
+                }
             }
         }
         if (condition_) {
@@ -1759,15 +1943,15 @@ public:
                     ++pos;
                     break;
                 }
-            case ItemKind::Merge: {
-                const auto consumed = merges_[item.index].decode(
-                    in, pos, value, schema, errors, ctx + "[" + std::to_string(pos) + "]");
-                if (consumed == 0) {
-                    return false;
+                case ItemKind::Merge: {
+                    const auto consumed = merges_[item.index].decode(
+                        in, pos, value, schema, errors, ctx + "[" + std::to_string(pos) + "]");
+                    if (consumed == 0) {
+                        return false;
+                    }
+                    pos += consumed;
+                    break;
                 }
-                pos += consumed;
-                break;
-            }
             }
         }
         if (condition_) {
@@ -1856,20 +2040,22 @@ public:
                     ++position;
                     break;
                 }
-            case ItemKind::Merge: {
-                const auto span = merges_[item.index].slotCount(schema);
-                if (merges_[item.index].hasCondition && merges_[item.index].hasCondition(schema)) {
-                    if (conditionalSeen) {
-                        errors.push_back(ctx + ": multiple conditionals at same level");
-                    } else {
-                        conditionalSeen = true;
+                case ItemKind::Merge: {
+                    const auto span = merges_[item.index].slotCount(schema);
+                    if (merges_[item.index].hasCondition &&
+                        merges_[item.index].hasCondition(schema))
+                    {
+                        if (conditionalSeen) {
+                            errors.push_back(ctx + ": multiple conditionals at same level");
+                        } else {
+                            conditionalSeen = true;
+                        }
                     }
+                    merges_[item.index].validate(
+                        tracker, errors, schema, ctx + "[" + std::to_string(position) + "]");
+                    position += span;
+                    break;
                 }
-                merges_[item.index].validate(
-                    tracker, errors, schema, ctx + "[" + std::to_string(position) + "]");
-                position += span;
-                break;
-            }
             }
         }
         if (condition_) {
@@ -1921,7 +2107,8 @@ private:
         detail::MemberKey discKey;
         int depth = 1;
         std::function<int64_t(const T&)> getEnum;
-        std::function<void(Derived&, std::vector<std::string>&, const std::string&)> validateDiscriminator;
+        std::function<void(Derived&, std::vector<std::string>&, const std::string&)>
+            validateDiscriminator;
         std::string schemaError;
 
         struct Branch {
@@ -2158,7 +2345,8 @@ public:
             auto [it, inserted] = rootNames.emplace(name, kind);
             if (!inserted) {
                 result.errors.push_back(
-                    "duplicate root name '" + name + "' for " + kind + ", also used by " + it->second);
+                    "duplicate root name '" + name + "' for " + kind + ", also used by " +
+                    it->second);
             }
         };
 
@@ -2207,7 +2395,10 @@ public:
 
     template<typename T>
     void encodeInto(
-        const T& value, backend::Value& out, std::vector<std::string>& errors, const std::string& ctx)
+        const T& value,
+        backend::Value& out,
+        std::vector<std::string>& errors,
+        const std::string& ctx)
     {
         if (auto* def = findObjectDef<T>()) {
             out = def->encode(value, self(), errors, ctx);
@@ -2225,7 +2416,10 @@ public:
 
     template<typename T>
     bool decodeInto(
-        const backend::Value& in, T& value, std::vector<std::string>& errors, const std::string& ctx)
+        const backend::Value& in,
+        T& value,
+        std::vector<std::string>& errors,
+        const std::string& ctx)
     {
         if (auto* def = findObjectDef<T>()) {
             return def->decode(in, value, self(), errors, ctx);
