@@ -87,27 +87,6 @@ public:
         vt_->assignString(node_, v);
     }
 
-    explicit Value(const Json::Value& v)
-        : vt_(defaultVTable())
-    {
-        storage_ = backend::detail::makeJsonValue(v);
-        node_ = storage_.get();
-    }
-
-    explicit Value(Json::Value&& v)
-        : vt_(defaultVTable())
-    {
-        storage_ = backend::detail::makeJsonValue(std::move(v));
-        node_ = storage_.get();
-    }
-
-    explicit Value(Json::ValueType type)
-        : vt_(defaultVTable())
-    {
-        storage_ = backend::detail::makeJsonValue(Json::Value(type));
-        node_ = storage_.get();
-    }
-
     static Value object()
     {
         Value v;
@@ -196,8 +175,7 @@ public:
         return *this;
     }
 
-    const Json::Value& raw() const { return *vt_->rawJsonConst(node_); }
-    Json::Value& raw() { return *vt_->rawJson(node_); }
+    friend void writeJson(const Value& v, std::ostream& os);
 
 private:
     Value(const VTable* vt, std::shared_ptr<void> storage, void* node)
@@ -315,6 +293,14 @@ inline const VTable* jsoncppVTable()
 inline const VTable* Value::defaultVTable()
 {
     return detail::jsoncppVTable();
+}
+
+inline void writeJson(const Value& v, std::ostream& os)
+{
+    Json::StreamWriterBuilder builder;
+    builder["indentation"] = "  ";
+    auto writer = std::unique_ptr<Json::StreamWriter>(builder.newStreamWriter());
+    writer->write(*v.vt_->rawJsonConst(v.node_), &os);
 }
 }  // namespace backend
 
