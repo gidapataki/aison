@@ -714,7 +714,7 @@ struct ObjectAdapter {
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        out = def->encode(value, schema, errors, ctx);
+        def->encodeInto(value, schema, out, errors, ctx);
     }
 
     bool decode(
@@ -1238,8 +1238,10 @@ public:
 
     backend::Value encode(const T& value, Derived& schema) const
     {
+        backend::Value out;
         std::vector<std::string> errors;
-        return encode(value, schema, errors, name_);
+        encodeInto(value, schema, out, errors, name_);
+        return out;
     }
 
     void encodeInto(
@@ -1249,16 +1251,7 @@ public:
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        out = encode(value, schema, errors, ctx);
-    }
-
-    backend::Value encode(
-        const T& value,
-        Derived& schema,
-        std::vector<std::string>& errors,
-        const std::string& ctx) const
-    {
-        auto out = backend::Value::object();
+        out = backend::Value::object();
         for (const auto& f : fields_) {
             auto child = out.emplaceMember(f.name);
             const std::string fieldCtx = ctx.empty() ? f.name : ctx + "." + f.name;
@@ -1288,13 +1281,13 @@ public:
             if (!matched) {
                 errors.push_back(ctx + ": no conditional branch matched discriminator");
             } else {
-                auto branchEncoded = matched->def.encode(value, schema, errors, ctx);
+                backend::Value branchEncoded;
+                matched->def.encodeInto(value, schema, branchEncoded, errors, ctx);
                 for (const auto& name : branchEncoded.memberNames()) {
                     out[name] = branchEncoded[name];
                 }
             }
         }
-        return out;
     }
     bool decode(
         const backend::Value& in,
@@ -1855,7 +1848,7 @@ public:
         backend::ArrayIndex pos = 0;
         for (const auto& item : items_) {
             switch (item.kind) {
-                case ItemKind::Element: {
+            case ItemKind::Element: {
                     backend::Value encoded;
                     const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
                     elements_[item.index].encode(value, schema, encoded, errors, elementCtx);
@@ -1865,9 +1858,10 @@ public:
                 }
                 case ItemKind::Object: {
                     const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
-                    backend::Value encoded =
-                        objectElements_[item.index].encode(value, schema, errors, elementCtx);
-                    out.append(std::move(encoded));
+                    backend::Value encoded;
+                    objectElements_[item.index].encodeInto(
+                        value, schema, encoded, errors, elementCtx);
+                    out.append(encoded);
                     ++pos;
                     break;
                 }
