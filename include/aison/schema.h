@@ -24,6 +24,8 @@ using ArrayIndex = std::size_t;
 struct VTable {
     std::shared_ptr<void> (*makeObject)();
     std::shared_ptr<void> (*makeArray)();
+    void* (*emplaceMember)(void* parent, const std::string& key);
+    void* (*emplaceElement)(void* parent);
 
     bool (*isObject)(const void*);
     bool (*isArray)(const void*);
@@ -118,6 +120,14 @@ public:
 
     void append(const Value& value) { vt_->append(node_, value.node_); }
     void set(const std::string& key, const Value& value) { vt_->set(node_, key, value.node_); }
+    Value emplaceMember(const std::string& key)
+    {
+        return Value(vt_, storage_, vt_->emplaceMember(node_, key));
+    }
+    Value emplaceElement()
+    {
+        return Value(vt_, storage_, vt_->emplaceElement(node_));
+    }
 
     bool has(const std::string& key) const { return vt_->has(node_, key); }
     bool isMember(const std::string& key) const { return vt_->has(node_, key); }
@@ -197,6 +207,17 @@ inline const VTable* jsoncppVTable()
         []() { return makeJsonValue(Json::Value(Json::objectValue)); },
         // makeArray
         []() { return makeJsonValue(Json::Value(Json::arrayValue)); },
+        // emplaceMember
+        [](void* parent, const std::string& key) -> void* {
+            auto* obj = static_cast<Json::Value*>(parent);
+            return &(*obj)[key];
+        },
+        // emplaceElement
+        [](void* parent) -> void* {
+            auto* arr = static_cast<Json::Value*>(parent);
+            arr->append(Json::Value());
+            return &((*arr)[static_cast<Json::ArrayIndex>(arr->size() - 1)]);
+        },
         // isObject
         [](const void* n) { return static_cast<const Json::Value*>(n)->isObject(); },
         // isArray
@@ -1221,6 +1242,16 @@ public:
         return encode(value, schema, errors, name_);
     }
 
+    void encodeInto(
+        const T& value,
+        Derived& schema,
+        backend::Value& out,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
+    {
+        out = encode(value, schema, errors, ctx);
+    }
+
     backend::Value encode(
         const T& value,
         Derived& schema,
@@ -1229,21 +1260,19 @@ public:
     {
         auto out = backend::Value::object();
         for (const auto& f : fields_) {
-            backend::Value encoded;
+            auto child = out.emplaceMember(f.name);
             const std::string fieldCtx = ctx.empty() ? f.name : ctx + "." + f.name;
-            f.encode(value, schema, encoded, errors, fieldCtx);
-            out[f.name] = std::move(encoded);
+            f.encode(value, schema, child, errors, fieldCtx);
         }
         for (const auto& n : nested_) {
             const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
-            backend::Value encoded = n.def.encode(value, schema, errors, nestedCtx);
-            out[n.name] = std::move(encoded);
+            auto child = out.emplaceMember(n.name);
+            n.def.encodeInto(value, schema, child, errors, nestedCtx);
         }
         for (const auto& n : nestedArrays_) {
             const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
-            backend::Value encoded;
-            n.def.encode(value, schema, encoded, errors, nestedCtx);
-            out[n.name] = std::move(encoded);
+            auto child = out.emplaceMember(n.name);
+            n.def.encode(value, schema, child, errors, nestedCtx);
         }
         for (const auto& m : merges_) {
             m.encode(value, schema, out, errors, ctx);
@@ -1259,7 +1288,7 @@ public:
             if (!matched) {
                 errors.push_back(ctx + ": no conditional branch matched discriminator");
             } else {
-                backend::Value branchEncoded = matched->def.encode(value, schema, errors, ctx);
+                auto branchEncoded = matched->def.encode(value, schema, errors, ctx);
                 for (const auto& name : branchEncoded.memberNames()) {
                     out[name] = branchEncoded[name];
                 }
@@ -1436,21 +1465,19 @@ public:
         const std::string& ctx) const
     {
         for (const auto& f : fields_) {
-            backend::Value encoded;
+            auto child = out.emplaceMember(f.name);
             const std::string fieldCtx = ctx.empty() ? f.name : ctx + "." + f.name;
-            f.encode(value, schema, encoded, errors, fieldCtx);
-            out[f.name] = std::move(encoded);
+            f.encode(value, schema, child, errors, fieldCtx);
         }
         for (const auto& n : nested_) {
             const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
-            backend::Value encoded = n.def.encode(value, schema, errors, nestedCtx);
-            out[n.name] = std::move(encoded);
+            auto child = out.emplaceMember(n.name);
+            n.def.encodeInto(value, schema, child, errors, nestedCtx);
         }
         for (const auto& n : nestedArrays_) {
             const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
-            backend::Value encoded;
-            n.def.encode(value, schema, encoded, errors, nestedCtx);
-            out[n.name] = std::move(encoded);
+            auto child = out.emplaceMember(n.name);
+            n.def.encode(value, schema, child, errors, nestedCtx);
         }
         for (const auto& m : merges_) {
             m.encode(value, schema, out, errors, ctx);
@@ -2399,7 +2426,7 @@ public:
         const std::string& ctx)
     {
         if (auto* def = findObjectDef<T>()) {
-            out = def->encode(value, self(), errors, ctx);
+            def->encodeInto(value, self(), out, errors, ctx);
             return;
         }
 
