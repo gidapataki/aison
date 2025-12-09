@@ -104,13 +104,19 @@ int main()
         return 1;
     }
 
-    auto res = vs->introspect(payload);
+    auto res = vs->encodeResult(payload);
     if (!res) {
         for (auto& err : res.errors) {
             std::cerr << err << "\n";
         }
         return 1;
     }
+
+    Json::StreamWriterBuilder builder;
+    builder["indentation"] = "  ";
+    auto writer = std::unique_ptr<Json::StreamWriter>(builder.newStreamWriter());
+    writer->write(res.value.raw(), &std::cout);
+    std::cout << "\n";
 
     return 0;
 }

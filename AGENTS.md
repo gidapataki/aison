@@ -5,7 +5,7 @@
 - Avoid exceptions
 - Minimal built-ins: adapters are pluggable; built-ins for primitive/enum/vector are replaceable.
 - Schema-first: objects/arrays/enums are registered explicitly; validation catches key/member conflicts, missing adapters, and flattening collisions before runtime use.
-- Error reporting: encode/decode/introspect produce structured errors with context names from schema (not RTTI).
+- Error reporting: encode/decode produce structured errors with context names from schema (not RTTI).
 - Formatting: keep headers ASCII, tidy, and light on comments unless clarifying non-obvious behavior.
 
 

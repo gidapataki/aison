@@ -2434,20 +2434,6 @@ public:
     }
 
     template<typename T>
-    Result introspect(const T& value)
-    {
-        auto result = encodeResult(value);
-        if (result) {
-            Json::StreamWriterBuilder builder;
-            builder["indentation"] = "  ";
-            auto writer = std::unique_ptr<Json::StreamWriter>(builder.newStreamWriter());
-            writer->write(result.value.raw(), &std::cout);
-            std::cout << '\n';
-        }
-        return result;
-    }
-
-    template<typename T>
     bool ensureAdapterAvailable(std::vector<std::string>& errors, const std::string& ctx)
     {
         const auto id = getTypeId<T>();
