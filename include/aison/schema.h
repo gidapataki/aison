@@ -59,10 +59,7 @@ public:
         return *this;
     }
 
-    SmallCallback(const SmallCallback& other)
-    {
-        copyFrom(other);
-    }
+    SmallCallback(const SmallCallback& other) { copyFrom(other); }
     SmallCallback& operator=(const SmallCallback& other)
     {
         if (this != &other) {
