@@ -32,17 +32,16 @@ TEST_CASE("object merge encodes and decodes at top level")
     f.z = 3;
     f.bar = Bar{1, 2};
 
-    std::shared_ptr<void> encodedStorage;
-    auto encodedValue = aison::backend::makeObject(encodedStorage);
-    auto encoded = vs->encodeResult(f, encodedValue, aison::backend::defaultVTable());
+    Json::Value encodedValue(Json::objectValue);
+    auto encoded = vs->encodeResult(f, {&encodedValue}, aison::backend::defaultVTable());
     REQUIRE(encoded);
-    CHECK(aison::backend::asInt(aison::backend::member(encodedValue, "x")) == 1);
-    CHECK(aison::backend::asInt(aison::backend::member(encodedValue, "y")) == 2);
-    CHECK(aison::backend::asInt(aison::backend::member(encodedValue, "z")) == 3);
+    CHECK(encodedValue["x"].asInt() == 1);
+    CHECK(encodedValue["y"].asInt() == 2);
+    CHECK(encodedValue["z"].asInt() == 3);
 
     Foo roundtrip{};
-    auto decoded = vs->decodeResult(
-        aison::backend::view(encodedValue), roundtrip, aison::backend::defaultVTable());
+    auto decoded =
+        vs->decodeResult({&encodedValue}, roundtrip, aison::backend::defaultVTable());
     CHECK(decoded);
     CHECK(roundtrip.z == 3);
     CHECK(roundtrip.bar.x == 1);
@@ -116,19 +115,18 @@ TEST_CASE("array merges compose positional slots")
     f.z = 3;
     f.bar = Bar{1, 2};
 
-    std::shared_ptr<void> encodedStorage;
-    auto encodedValue = aison::backend::makeObject(encodedStorage);
-    auto encoded = vs->encodeResult(f, encodedValue, aison::backend::defaultVTable());
+    Json::Value encodedValue(Json::arrayValue);
+    auto encoded = vs->encodeResult(f, {&encodedValue}, aison::backend::defaultVTable());
     REQUIRE(encoded);
-    REQUIRE(aison::backend::isArray(encodedValue));
-    REQUIRE(aison::backend::size(encodedValue) == 3);
-    CHECK(aison::backend::asInt(aison::backend::element(encodedValue, 0)) == 1);
-    CHECK(aison::backend::asInt(aison::backend::element(encodedValue, 1)) == 2);
-    CHECK(aison::backend::asInt(aison::backend::element(encodedValue, 2)) == 3);
+    REQUIRE(encodedValue.isArray());
+    REQUIRE(encodedValue.size() == 3);
+    CHECK(encodedValue[0].asInt() == 1);
+    CHECK(encodedValue[1].asInt() == 2);
+    CHECK(encodedValue[2].asInt() == 3);
 
     Foo roundtrip{};
-    auto decoded = vs->decodeResult(
-        aison::backend::view(encodedValue), roundtrip, aison::backend::defaultVTable());
+    auto decoded =
+        vs->decodeResult({&encodedValue}, roundtrip, aison::backend::defaultVTable());
     CHECK(decoded);
     CHECK(roundtrip.bar.x == 1);
     CHECK(roundtrip.bar.y == 2);
@@ -179,12 +177,10 @@ TEST_CASE("unknown enum values report decode errors")
     REQUIRE(vs);
 
     Holder h{};
-    std::shared_ptr<void> nodeStorage;
-    auto node = aison::backend::makeObject(nodeStorage);
-    auto member = aison::backend::emplaceMember(node, "c");
-    aison::backend::assignString(member, "green");
+    Json::Value node(Json::objectValue);
+    node["c"] = "green";
 
-    auto result = vs->decodeResult(aison::backend::view(node), h, aison::backend::defaultVTable());
+    auto result = vs->decodeResult({&node}, h, aison::backend::defaultVTable());
     CHECK_FALSE(result);
     CHECK_FALSE(result.errors.empty());
     CHECK(!result.errors[0].empty());
@@ -229,17 +225,15 @@ TEST_CASE("enum-based conditional mapping encodes/decodes branches")
     Foo f{};
     f.kind = Kind::kInt;
     f.i = 7;
-    std::shared_ptr<void> encStorage;
-    auto encValue = aison::backend::makeObject(encStorage);
-    auto enc = vs->encodeResult(f, encValue, aison::backend::defaultVTable());
+    Json::Value encValue(Json::objectValue);
+    auto enc = vs->encodeResult(f, {&encValue}, aison::backend::defaultVTable());
     REQUIRE(enc);
-    CHECK(aison::backend::asInt(aison::backend::member(encValue, "i")) == 7);
-    CHECK(aison::backend::isMember(encValue, "kind"));
-    CHECK_FALSE(aison::backend::isMember(encValue, "s"));
+    CHECK(encValue["i"].asInt() == 7);
+    CHECK(encValue.isMember("kind"));
+    CHECK_FALSE(encValue.isMember("s"));
 
     Foo round{};
-    auto dec =
-        vs->decodeResult(aison::backend::view(encValue), round, aison::backend::defaultVTable());
+    auto dec = vs->decodeResult({&encValue}, round, aison::backend::defaultVTable());
     CHECK(dec);
     CHECK(round.kind == Kind::kInt);
     CHECK(round.i == 7);
@@ -261,14 +255,12 @@ TEST_CASE("enum conditional rejects unknown branch at decode")
     auto vs = schema.validate();
     REQUIRE(vs);
 
-    std::shared_ptr<void> nodeStorage;
-    auto node = aison::backend::makeObject(nodeStorage);
-    aison::backend::assignInt(aison::backend::emplaceMember(node, "kind"), static_cast<int>(Kind::kStr));  // unmapped branch
-    aison::backend::assignInt(aison::backend::emplaceMember(node, "i"), 3);
+    Json::Value node(Json::objectValue);
+    node["kind"] = static_cast<int>(Kind::kStr);  // unmapped branch
+    node["i"] = 3;
 
     Foo out{};
-    auto res = vs->decodeResult(
-        aison::backend::view(node), out, aison::backend::defaultVTable(), "foo");
+    auto res = vs->decodeResult({&node}, out, aison::backend::defaultVTable(), "foo");
     CHECK_FALSE(res);
     CHECK_FALSE(res.errors.empty());
 }
@@ -321,17 +313,15 @@ TEST_CASE("array enum conditional encodes and decodes branches")
     Foo in{};
     in.kind = Kind::kA;
     in.a = 11;
-    std::shared_ptr<void> encStorage;
-    auto encValue = aison::backend::makeObject(encStorage);
-    auto enc = vs->encodeResult(in, encValue, aison::backend::defaultVTable());
+    Json::Value encValue(Json::arrayValue);
+    auto enc = vs->encodeResult(in, {&encValue}, aison::backend::defaultVTable());
     REQUIRE(enc);
-    REQUIRE(aison::backend::isArray(encValue));
-    CHECK(aison::backend::size(encValue) == 2);
-    CHECK(aison::backend::asInt(aison::backend::element(encValue, 1)) == 11);
+    REQUIRE(encValue.isArray());
+    CHECK(encValue.size() == 2);
+    CHECK(encValue[1].asInt() == 11);
 
     Foo round{};
-    auto dec =
-        vs->decodeResult(aison::backend::view(encValue), round, aison::backend::defaultVTable());
+    auto dec = vs->decodeResult({&encValue}, round, aison::backend::defaultVTable());
     CHECK(dec);
     CHECK(round.kind == Kind::kA);
     CHECK(round.a == 11);
