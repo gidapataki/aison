@@ -1264,11 +1264,7 @@ public:
             if (!matched) {
                 errors.push_back(ctx + ": no conditional branch matched discriminator");
             } else {
-                backend::Value branchEncoded;
-                matched->def.encodeInto(value, schema, branchEncoded, errors, ctx);
-                for (const auto& name : branchEncoded.memberNames()) {
-                    out[name] = branchEncoded[name];
-                }
+                matched->def.encodeIntoObject(value, schema, out, errors, ctx);
             }
         }
     }
@@ -1708,12 +1704,7 @@ public:
                 errors.push_back(ctx + ": no array mapping registered for merged type");
                 return;
             }
-            auto merged = backend::Value::array();
-            def->encode(detail::memberAccess(value, member), schema, merged, errors, ctx);
-            for (backend::ArrayIndex i = 0; i < merged.size(); ++i) {
-                out.append(merged[i]);
-                ++pos;
-            }
+            def->encodeAppend(detail::memberAccess(value, member), schema, out, errors, ctx, pos);
         };
         m.decode = [member](
                        const backend::Value& in, backend::ArrayIndex start, T& value,
@@ -1729,12 +1720,12 @@ public:
                 errors.push_back(ctx + ": array too small for merged value");
                 return 0;
             }
-            auto subset = backend::Value::array();
-            for (backend::ArrayIndex i = 0; i < span; ++i) {
-                subset.append(in[start + i]);
-            }
-            if (!def->decode(
-                    subset, detail::memberAccess(value, member), schema, errors,
+            if (!def->decodeRange(
+                    in,
+                    start,
+                    detail::memberAccess(value, member),
+                    schema,
+                    errors,
                     ctx + "[" + std::to_string(start) + "]"))
             {
                 return 0;
