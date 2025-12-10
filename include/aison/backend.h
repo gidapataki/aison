@@ -5,7 +5,7 @@
 
 namespace aison::backend {
 
-struct VTable {
+struct Functions {
     void* (*emplaceMember)(void* parent, const std::string& key);
     void* (*emplaceElement)(void* parent);
     void (*setObject)(void* node);

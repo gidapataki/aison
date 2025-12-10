@@ -4,9 +4,9 @@
 
 namespace aison::jsoncpp {
 
-inline backend::VTable createBackend()
+inline backend::Functions createBackend()
 {
-    backend::VTable v{};
+    backend::Functions v{};
     v.emplaceMember = [](void* parent, const std::string& key) -> void* {
         auto* obj = static_cast<Json::Value*>(parent);
         return &(*obj)[key];

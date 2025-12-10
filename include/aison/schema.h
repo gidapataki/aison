@@ -258,14 +258,14 @@ struct AdapterConcept {
     virtual ~AdapterConcept() = default;
     virtual bool isPlaceholder() const { return false; }
     virtual void encode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         const void* value,
         backend::Value out,
         Derived& schema,
         std::vector<std::string>& errors,
         const std::string& ctx) const = 0;
     virtual bool decode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         void* value,
         Derived& schema,
@@ -281,7 +281,7 @@ struct AdapterModel : AdapterConcept<Derived> {
 
     bool isPlaceholder() const override { return false; }
     void encode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         const void* value,
         backend::Value out,
         Derived& schema,
@@ -292,7 +292,7 @@ struct AdapterModel : AdapterConcept<Derived> {
     }
 
     bool decode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         void* value,
         Derived& schema,
@@ -317,7 +317,7 @@ struct MissingAdapterModel : AdapterConcept<Derived> {
     bool isPlaceholder() const override { return true; }
 
     void encode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         const void*,
         backend::Value,
         Derived&,
@@ -328,7 +328,7 @@ struct MissingAdapterModel : AdapterConcept<Derived> {
     }
 
     bool decode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue,
         void*,
         Derived&,
@@ -393,7 +393,7 @@ struct ObjectAdapter {
     ::aison::ObjectDef<T, Derived>* def{};
 
     void encode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         const T& value,
         backend::Value out,
         Derived& schema,
@@ -404,7 +404,7 @@ struct ObjectAdapter {
     }
 
     bool decode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         T& value,
         Derived& schema,
@@ -419,7 +419,7 @@ template<typename T>
 struct ValueAdapter {
     template<typename Schema>
     void encode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         const T& value,
         backend::Value out,
         Schema&,
@@ -431,7 +431,7 @@ struct ValueAdapter {
 
     template<typename Schema>
     bool decode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         T& value,
         Schema&,
@@ -451,7 +451,7 @@ template<typename T>
 struct FloatingAdapter {
     template<typename Schema>
     void encode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         const T& value,
         backend::Value out,
         Schema&,
@@ -463,7 +463,7 @@ struct FloatingAdapter {
 
     template<typename Schema>
     bool decode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         T& value,
         Schema&,
@@ -482,7 +482,7 @@ struct FloatingAdapter {
 struct BoolAdapter {
     template<typename Schema>
     void encode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         bool value,
         backend::Value out,
         Schema&,
@@ -494,7 +494,7 @@ struct BoolAdapter {
 
     template<typename Schema>
     bool decode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         bool& value,
         Schema&,
@@ -513,7 +513,7 @@ struct BoolAdapter {
 struct StringAdapter {
     template<typename Schema>
     void encode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         const std::string& value,
         backend::Value out,
         Schema&,
@@ -525,7 +525,7 @@ struct StringAdapter {
 
     template<typename Schema>
     bool decode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         std::string& value,
         Schema&,
@@ -545,7 +545,7 @@ template<typename Variant>
 struct VariantTagAdapter {
     template<typename Schema>
     void encode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         const VariantTag<Variant>& tag,
         backend::Value out,
         Schema& schema,
@@ -570,7 +570,7 @@ struct VariantTagAdapter {
 
     template<typename Schema>
     bool decode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         VariantTag<Variant> tag,
         Schema& schema,
@@ -606,7 +606,7 @@ struct EnumAdapter {
 
     template<typename Schema>
     void encode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         Enum value,
         backend::Value out,
         Schema&,
@@ -630,7 +630,7 @@ struct EnumAdapter {
 
     template<typename Schema>
     bool decode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         Enum& value,
         Schema&,
@@ -666,7 +666,7 @@ template<typename T, typename Allocator>
 struct VectorAdapter {
     template<typename Derived>
     void encode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         const std::vector<T, Allocator>& value,
         backend::Value out,
         Derived& schema,
@@ -683,7 +683,7 @@ struct VectorAdapter {
 
     template<typename Derived>
     bool decode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         std::vector<T, Allocator>& value,
         Derived& schema,
@@ -813,15 +813,15 @@ public:
         f.depth = static_cast<int>(sizeof...(Members));
         f.key = detail::makeMemberKey(members...);
         f.encode = [members...](
-                       const backend::VTable* vt, const T& value, Derived& schema,
+                       const backend::Functions* vt, const T& value, Derived& schema,
                        backend::Value out, std::vector<std::string>& errors,
                        const std::string& ctx) {
             auto&& ref = detail::memberAccess(value, members...);
             schema.template encodeInto<Leaf>(vt, ref, out, errors, ctx);
         };
         f.decode = [members...](
-                       const backend::VTable* vt, backend::ConstValue in, T& value, Derived& schema,
-                       std::vector<std::string>& errors, const std::string& ctx) {
+                       const backend::Functions* vt, backend::ConstValue in, T& value,
+                       Derived& schema, std::vector<std::string>& errors, const std::string& ctx) {
             auto&& ref = detail::memberAccess(value, members...);
             return schema.template decodeInto<Leaf>(vt, in, ref, errors, ctx);
         };
@@ -906,7 +906,7 @@ public:
         m.rootKey = detail::makeMemberKey(member);
         m.depth = 1;
         m.encode = [member](
-                       const backend::VTable* vt, const T& value, Derived& schema,
+                       const backend::Functions* vt, const T& value, Derived& schema,
                        backend::Value out, std::vector<std::string>& errors,
                        const std::string& ctx) {
             auto* def = schema.template findObjectDef<MergeType>();
@@ -918,8 +918,8 @@ public:
                 vt, detail::memberAccess(value, member), schema, out, errors, ctx);
         };
         m.decode = [member](
-                       const backend::VTable* vt, backend::ConstValue in, T& value, Derived& schema,
-                       std::vector<std::string>& errors, const std::string& ctx) {
+                       const backend::Functions* vt, backend::ConstValue in, T& value,
+                       Derived& schema, std::vector<std::string>& errors, const std::string& ctx) {
             auto* def = schema.template findObjectDef<MergeType>();
             if (!def) {
                 errors.push_back(ctx + ": no object mapping registered for merged type");
@@ -950,7 +950,7 @@ public:
     }
 
     void encodeInto(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         const T& value,
         Derived& schema,
         backend::Value out,
@@ -992,7 +992,7 @@ public:
         }
     }
     bool decode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         T& value,
         Derived& schema,
@@ -1154,7 +1154,7 @@ public:
     }
 
     void encodeIntoObject(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         const T& value,
         Derived& schema,
         backend::Value out,
@@ -1182,7 +1182,7 @@ public:
     }
 
     bool decodeFromObject(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         T& value,
         Derived& schema,
@@ -1235,7 +1235,7 @@ private:
         int depth = 1;
         detail::MemberKey key;
         std::function<void(
-            const backend::VTable* vt,
+            const backend::Functions* vt,
             const T&,
             Derived&,
             backend::Value,
@@ -1243,7 +1243,7 @@ private:
             const std::string&)>
             encode;
         std::function<bool(
-            const backend::VTable* vt,
+            const backend::Functions* vt,
             backend::ConstValue,
             T&,
             Derived&,
@@ -1287,7 +1287,7 @@ private:
         detail::MemberKey rootKey;
         int depth = 1;
         std::function<void(
-            const backend::VTable* vt,
+            const backend::Functions* vt,
             const T&,
             Derived&,
             backend::Value,
@@ -1295,7 +1295,7 @@ private:
             const std::string&)>
             encode;
         std::function<bool(
-            const backend::VTable* vt,
+            const backend::Functions* vt,
             backend::ConstValue,
             T&,
             Derived&,
@@ -1351,14 +1351,14 @@ public:
         el.depth = static_cast<int>(sizeof...(Members));
         el.key = detail::makeMemberKey(members...);
         el.encode = [members...](
-                        const backend::VTable* vt, const T& value, Derived& schema,
+                        const backend::Functions* vt, const T& value, Derived& schema,
                         backend::Value out, std::vector<std::string>& errors,
                         const std::string& ctx) {
             auto&& ref = detail::memberAccess(value, members...);
             schema.template encodeInto<Leaf>(vt, ref, out, errors, ctx);
         };
         el.decode = [members...](
-                        const backend::VTable* vt, backend::ConstValue in, T& value,
+                        const backend::Functions* vt, backend::ConstValue in, T& value,
                         Derived& schema, std::vector<std::string>& errors, const std::string& ctx) {
             auto&& ref = detail::memberAccess(value, members...);
             return schema.template decodeInto<Leaf>(vt, in, ref, errors, ctx);
@@ -1443,7 +1443,7 @@ public:
         m.parentKey = detail::makeMemberKey(member);
         m.depth = 1;
         m.encode = [member](
-                       const backend::VTable* vt, const T& value, Derived& schema,
+                       const backend::Functions* vt, const T& value, Derived& schema,
                        backend::Value out, std::vector<std::string>& errors, const std::string& ctx,
                        std::size_t& pos) {
             auto* def = schema.template findArrayDef<MergeType>();
@@ -1455,7 +1455,7 @@ public:
                 vt, detail::memberAccess(value, member), schema, out, errors, ctx, pos);
         };
         m.decode = [member](
-                       const backend::VTable* vt, backend::ConstValue in, std::size_t start,
+                       const backend::Functions* vt, backend::ConstValue in, std::size_t start,
                        T& value, Derived& schema, std::vector<std::string>& errors,
                        const std::string& ctx) -> std::size_t {
             auto* def = schema.template findArrayDef<MergeType>();
@@ -1556,7 +1556,7 @@ public:
     }
 
     void encode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         const T& value,
         Derived& schema,
         backend::Value out,
@@ -1569,7 +1569,7 @@ public:
     }
 
     void encodeAppend(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         const T& value,
         Derived& schema,
         backend::Value out,
@@ -1625,7 +1625,7 @@ public:
     }
 
     bool decode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         T& value,
         Derived& schema,
@@ -1636,7 +1636,7 @@ public:
     }
 
     bool decodeRange(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         std::size_t start,
         T& value,
@@ -1840,7 +1840,7 @@ private:
         int depth = 1;
         detail::MemberKey key;
         std::function<void(
-            const backend::VTable*,
+            const backend::Functions*,
             const T&,
             Derived&,
             backend::Value,
@@ -1848,7 +1848,7 @@ private:
             const std::string&)>
             encode;
         std::function<bool(
-            const backend::VTable*,
+            const backend::Functions*,
             backend::ConstValue,
             T&,
             Derived&,
@@ -1886,7 +1886,7 @@ private:
         detail::MemberKey parentKey;
         int depth = 1;
         std::function<void(
-            const backend::VTable*,
+            const backend::Functions*,
             const T&,
             Derived&,
             backend::Value,
@@ -1895,7 +1895,7 @@ private:
             std::size_t&)>
             encode;
         std::function<std::size_t(
-            const backend::VTable*,
+            const backend::Functions*,
             backend::ConstValue,
             std::size_t,
             T&,
@@ -1918,7 +1918,7 @@ struct ArrayAdapter {
     ::aison::ArrayDef<T, Derived>* def{};
 
     void encode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         const T& value,
         backend::Value out,
         Derived& schema,
@@ -1929,7 +1929,7 @@ struct ArrayAdapter {
     }
 
     bool decode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         T& value,
         Derived& schema,
@@ -1956,7 +1956,7 @@ struct ObjectHolder : ObjectConcept<Derived> {
     const std::string& name() const override { return label; }
 
     bool decode(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         void* value,
         Derived& schema,
@@ -2127,7 +2127,7 @@ public:
     }
 
     template<typename T>
-    Result encodeResult(const T& value, backend::Value out, const backend::VTable& vt)
+    Result encodeResult(const T& value, backend::Value out, const backend::Functions& vt)
     {
         Result result;
         encodeInto<T>(&vt, value, out, result.errors, contextName<T>());
@@ -2135,7 +2135,7 @@ public:
     }
 
     template<typename T>
-    Result decodeResult(backend::ConstValue in, T& value, const backend::VTable& vt)
+    Result decodeResult(backend::ConstValue in, T& value, const backend::Functions& vt)
     {
         Result result;
         if (!decodeInto<T>(&vt, in, value, result.errors, contextName<T>())) {
@@ -2148,7 +2148,7 @@ public:
 
     template<typename T>
     void encodeInto(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         const T& value,
         backend::Value out,
         std::vector<std::string>& errors,
@@ -2174,7 +2174,7 @@ public:
 
     template<typename T>
     bool decodeInto(
-        const backend::VTable* vt,
+        const backend::Functions* vt,
         backend::ConstValue in,
         T& value,
         std::vector<std::string>& errors,
