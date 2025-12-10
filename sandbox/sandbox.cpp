@@ -104,7 +104,8 @@ int main()
         return 1;
     }
 
-    auto res = vs->encodeResult(payload);
+    aison::backend::Value root;
+    auto res = vs->encodeResult(payload, root);
     if (!res) {
         for (auto& err : res.errors) {
             std::cerr << err << "\n";
@@ -112,7 +113,7 @@ int main()
         return 1;
     }
 
-    aison::backend::writeJson(res.value, std::cout);
+    aison::backend::writeJson(root, std::cout);
     std::cout << "\n";
 
     return 0;

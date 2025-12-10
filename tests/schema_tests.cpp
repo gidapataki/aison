@@ -32,14 +32,15 @@ TEST_CASE("object merge encodes and decodes at top level")
     f.z = 3;
     f.bar = Bar{1, 2};
 
-    auto encoded = vs->encodeResult(f);
+    aison::backend::Value encodedValue;
+    auto encoded = vs->encodeResult(f, encodedValue);
     REQUIRE(encoded);
-    CHECK(encoded.value["x"].asInt() == 1);
-    CHECK(encoded.value["y"].asInt() == 2);
-    CHECK(encoded.value["z"].asInt() == 3);
+    CHECK(encodedValue["x"].asInt() == 1);
+    CHECK(encodedValue["y"].asInt() == 2);
+    CHECK(encodedValue["z"].asInt() == 3);
 
     Foo roundtrip{};
-    auto decoded = vs->decodeResult(encoded.value, roundtrip);
+    auto decoded = vs->decodeResult(encodedValue, roundtrip);
     CHECK(decoded);
     CHECK(roundtrip.z == 3);
     CHECK(roundtrip.bar.x == 1);
@@ -113,16 +114,17 @@ TEST_CASE("array merges compose positional slots")
     f.z = 3;
     f.bar = Bar{1, 2};
 
-    auto encoded = vs->encodeResult(f);
+    aison::backend::Value encodedValue;
+    auto encoded = vs->encodeResult(f, encodedValue);
     REQUIRE(encoded);
-    REQUIRE(encoded.value.isArray());
-    REQUIRE(encoded.value.size() == 3);
-    CHECK(encoded.value[0].asInt() == 1);
-    CHECK(encoded.value[1].asInt() == 2);
-    CHECK(encoded.value[2].asInt() == 3);
+    REQUIRE(encodedValue.isArray());
+    REQUIRE(encodedValue.size() == 3);
+    CHECK(encodedValue[0].asInt() == 1);
+    CHECK(encodedValue[1].asInt() == 2);
+    CHECK(encodedValue[2].asInt() == 3);
 
     Foo roundtrip{};
-    auto decoded = vs->decodeResult(encoded.value, roundtrip);
+    auto decoded = vs->decodeResult(encodedValue, roundtrip);
     CHECK(decoded);
     CHECK(roundtrip.bar.x == 1);
     CHECK(roundtrip.bar.y == 2);
@@ -221,14 +223,15 @@ TEST_CASE("enum-based conditional mapping encodes/decodes branches")
     Foo f{};
     f.kind = Kind::kInt;
     f.i = 7;
-    auto enc = vs->encodeResult(f);
+    aison::backend::Value encValue;
+    auto enc = vs->encodeResult(f, encValue);
     REQUIRE(enc);
-    CHECK(enc.value["i"].asInt() == 7);
-    CHECK(enc.value.isMember("kind"));
-    CHECK_FALSE(enc.value.isMember("s"));
+    CHECK(encValue["i"].asInt() == 7);
+    CHECK(encValue.isMember("kind"));
+    CHECK_FALSE(encValue.isMember("s"));
 
     Foo round{};
-    auto dec = vs->decodeResult(enc.value, round);
+    auto dec = vs->decodeResult(encValue, round);
     CHECK(dec);
     CHECK(round.kind == Kind::kInt);
     CHECK(round.i == 7);
@@ -308,14 +311,15 @@ TEST_CASE("array enum conditional encodes and decodes branches")
     Foo in{};
     in.kind = Kind::kA;
     in.a = 11;
-    auto enc = vs->encodeResult(in);
+    aison::backend::Value encValue;
+    auto enc = vs->encodeResult(in, encValue);
     REQUIRE(enc);
-    REQUIRE(enc.value.isArray());
-    CHECK(enc.value.size() == 2);
-    CHECK(enc.value[1].asInt() == 11);
+    REQUIRE(encValue.isArray());
+    CHECK(encValue.size() == 2);
+    CHECK(encValue[1].asInt() == 11);
 
     Foo round{};
-    auto dec = vs->decodeResult(enc.value, round);
+    auto dec = vs->decodeResult(encValue, round);
     CHECK(dec);
     CHECK(round.kind == Kind::kA);
     CHECK(round.a == 11);

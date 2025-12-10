@@ -2225,7 +2225,6 @@ public:
     };
 
     struct Result {
-        backend::Value value;
         std::vector<std::string> errors;
 
         bool ok() const { return errors.empty(); }
@@ -2354,10 +2353,10 @@ public:
     }
 
     template<typename T>
-    Result encodeResult(const T& value)
+    Result encodeResult(const T& value, backend::Value& out)
     {
         Result result;
-        encodeInto<T>(value, result.value, result.errors, contextName<T>());
+        encodeInto<T>(value, out, result.errors, contextName<T>());
         return result;
     }
 
