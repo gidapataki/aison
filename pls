@@ -3,6 +3,7 @@ import argparse
 import os
 import subprocess
 import sys
+import time
 
 # ---- low-level helpers -------------------------------------------------------
 
@@ -10,7 +11,11 @@ import sys
 def run_cmd(cmd, cwd=None):
     print("+", " ".join(cmd))
     try:
+        start_t = time.time()
         subprocess.check_call(cmd, cwd=cwd)
+        end_t = time.time()
+        mins, secs = divmod(end_t - start_t, 60)
+        print("- {:.0f}m{:.3f}s".format(mins, secs))
         return True
     except subprocess.CalledProcessError as err:
         return False
