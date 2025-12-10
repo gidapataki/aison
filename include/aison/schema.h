@@ -1219,14 +1219,6 @@ public:
         return *this;
     }
 
-    backend::Value encode(const T& value, Derived& schema) const
-    {
-        backend::Value out;
-        std::vector<std::string> errors;
-        encodeInto(value, schema, out, errors, name_);
-        return out;
-    }
-
     void encodeInto(
         const T& value,
         Derived& schema,
