@@ -28,9 +28,6 @@ inline backend::Functions createBackend()
     v.size = [](const void* n) {
         return static_cast<std::size_t>(static_cast<const Json::Value*>(n)->size());
     };
-    v.memberNames = [](const void* n) {
-        return static_cast<const Json::Value*>(n)->getMemberNames();
-    };
     v.has = [](const void* n, const std::string& key) {
         return static_cast<const Json::Value*>(n)->isMember(key);
     };

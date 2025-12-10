@@ -20,7 +20,6 @@ struct Functions {
     bool (*isDouble)(const void*);
 
     std::size_t (*size)(const void*);
-    std::vector<std::string> (*memberNames)(const void*);
     bool (*has)(const void*, const std::string&);
 
     void* (*indexKey)(void*, const std::string&);
