@@ -67,245 +67,6 @@ struct ConstValue {
 
 const VTable* defaultVTable();
 
-inline bool isObject(const Value& v, const VTable* vt)
-{
-    return vt->isObject(v.node);
-}
-
-inline bool isObject(const ConstValue& v, const VTable* vt)
-{
-    return vt->isObject(v.node);
-}
-
-inline bool isArray(const Value& v, const VTable* vt)
-{
-    return vt->isArray(v.node);
-}
-
-inline bool isArray(const ConstValue& v, const VTable* vt)
-{
-    return vt->isArray(v.node);
-}
-
-inline bool isString(const Value& v, const VTable* vt)
-{
-    return vt->isString(v.node);
-}
-
-inline bool isString(const ConstValue& v, const VTable* vt)
-{
-    return vt->isString(v.node);
-}
-
-inline bool isBool(const Value& v, const VTable* vt)
-{
-    return vt->isBool(v.node);
-}
-
-inline bool isBool(const ConstValue& v, const VTable* vt)
-{
-    return vt->isBool(v.node);
-}
-
-inline bool isIntegral(const Value& v, const VTable* vt)
-{
-    return vt->isIntegral(v.node);
-}
-
-inline bool isIntegral(const ConstValue& v, const VTable* vt)
-{
-    return vt->isIntegral(v.node);
-}
-
-inline bool isInt(const Value& v, const VTable* vt)
-{
-    return vt->isInt(v.node);
-}
-
-inline bool isInt(const ConstValue& v, const VTable* vt)
-{
-    return vt->isInt(v.node);
-}
-
-inline bool isDouble(const Value& v, const VTable* vt)
-{
-    return vt->isDouble(v.node);
-}
-
-inline bool isDouble(const ConstValue& v, const VTable* vt)
-{
-    return vt->isDouble(v.node);
-}
-
-inline Value member(Value v, const std::string& key, const VTable* vt)
-{
-    return Value{vt->indexKey(v.node, key)};
-}
-
-inline ConstValue memberConst(const Value& v, const std::string& key, const VTable* vt)
-{
-    return ConstValue{vt->indexKeyConst(v.node, key)};
-}
-
-inline ConstValue memberConst(ConstValue v, const std::string& key, const VTable* vt)
-{
-    return ConstValue{vt->indexKeyConst(v.node, key)};
-}
-
-inline ConstValue member(ConstValue v, const std::string& key, const VTable* vt)
-{
-    return ConstValue{vt->indexKeyConst(v.node, key)};
-}
-
-inline Value element(Value v, ArrayIndex idx, const VTable* vt)
-{
-    return Value{vt->indexIdx(v.node, idx)};
-}
-
-inline ConstValue elementConst(const Value& v, ArrayIndex idx, const VTable* vt)
-{
-    return ConstValue{vt->indexIdxConst(v.node, idx)};
-}
-
-inline ConstValue elementConst(ConstValue v, ArrayIndex idx, const VTable* vt)
-{
-    return ConstValue{vt->indexIdxConst(v.node, idx)};
-}
-
-inline ConstValue element(ConstValue v, ArrayIndex idx, const VTable* vt)
-{
-    return ConstValue{vt->indexIdxConst(v.node, idx)};
-}
-
-inline void append(Value arr, const Value& v, const VTable* vt)
-{
-    vt->append(arr.node, v.node);
-}
-
-inline void set(Value obj, const std::string& key, const Value& v, const VTable* vt)
-{
-    vt->set(obj.node, key, v.node);
-}
-
-inline Value emplaceMember(Value obj, const std::string& key, const VTable* vt)
-{
-    return Value{vt->emplaceMember(obj.node, key)};
-}
-
-inline Value emplaceElement(Value arr, const VTable* vt)
-{
-    return Value{vt->emplaceElement(arr.node)};
-}
-
-inline void setObject(Value v, const VTable* vt)
-{
-    vt->setObject(v.node);
-}
-
-inline void setArray(Value v, const VTable* vt)
-{
-    vt->setArray(v.node);
-}
-
-inline bool has(const Value& v, const std::string& key, const VTable* vt)
-{
-    return vt->has(v.node, key);
-}
-
-inline bool has(const ConstValue& v, const std::string& key, const VTable* vt)
-{
-    return vt->has(v.node, key);
-}
-
-inline bool isMember(const Value& v, const std::string& key, const VTable* vt)
-{
-    return has(v, key, vt);
-}
-
-inline bool isMember(const ConstValue& v, const std::string& key, const VTable* vt)
-{
-    return has(v, key, vt);
-}
-
-inline std::vector<std::string> memberNames(const Value& v, const VTable* vt)
-{
-    return vt->memberNames(v.node);
-}
-
-inline std::vector<std::string> memberNames(const ConstValue& v, const VTable* vt)
-{
-    return vt->memberNames(v.node);
-}
-
-inline ArrayIndex size(const Value& v, const VTable* vt)
-{
-    return vt->size(v.node);
-}
-
-inline ArrayIndex size(const ConstValue& v, const VTable* vt)
-{
-    return vt->size(v.node);
-}
-
-inline std::string asString(const Value& v, const VTable* vt)
-{
-    return vt->asString(v.node);
-}
-
-inline std::string asString(const ConstValue& v, const VTable* vt)
-{
-    return vt->asString(v.node);
-}
-
-inline int asInt(const Value& v, const VTable* vt)
-{
-    return vt->asInt(v.node);
-}
-
-inline int asInt(const ConstValue& v, const VTable* vt)
-{
-    return vt->asInt(v.node);
-}
-
-inline double asDouble(const Value& v, const VTable* vt)
-{
-    return vt->asDouble(v.node);
-}
-
-inline double asDouble(const ConstValue& v, const VTable* vt)
-{
-    return vt->asDouble(v.node);
-}
-
-inline bool asBool(const Value& v, const VTable* vt)
-{
-    return vt->asBool(v.node);
-}
-
-inline bool asBool(const ConstValue& v, const VTable* vt)
-{
-    return vt->asBool(v.node);
-}
-inline void assignString(Value v, const std::string& s, const VTable* vt)
-{
-    vt->assignString(v.node, s);
-}
-
-inline void assignBool(Value v, bool b, const VTable* vt)
-{
-    vt->assignBool(v.node, b);
-}
-
-inline void assignInt(Value v, int i, const VTable* vt)
-{
-    vt->assignInt(v.node, i);
-}
-
-inline void assignDouble(Value v, double d, const VTable* vt)
-{
-    vt->assignDouble(v.node, d);
-}
-
 namespace detail {
 // JsonCpp backend implementation of VTable
 inline std::shared_ptr<void> makeJsonValue(Json::Value v)
@@ -802,7 +563,7 @@ struct ValueAdapter {
         std::vector<std::string>&,
         const std::string&) const
     {
-        backend::assignInt(out, static_cast<int>(value), vt);
+        vt->assignInt(out.node, static_cast<int>(value));
     }
 
     template<typename Schema>
@@ -814,11 +575,11 @@ struct ValueAdapter {
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        if (!backend::isIntegral(in, vt)) {
+        if (!vt->isIntegral(in.node)) {
             errors.push_back(ctx + ": expected integer");
             return false;
         }
-        value = static_cast<T>(backend::asInt(in, vt));
+        value = static_cast<T>(vt->asInt(in.node));
         return true;
     }
 };
@@ -834,7 +595,7 @@ struct FloatingAdapter {
         std::vector<std::string>&,
         const std::string&) const
     {
-        backend::assignDouble(out, static_cast<double>(value), vt);
+        vt->assignDouble(out.node, static_cast<double>(value));
     }
 
     template<typename Schema>
@@ -846,11 +607,11 @@ struct FloatingAdapter {
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        if (!backend::isDouble(in, vt) && !backend::isIntegral(in, vt)) {
+        if (!vt->isDouble(in.node) && !vt->isIntegral(in.node)) {
             errors.push_back(ctx + ": expected number");
             return false;
         }
-        value = static_cast<T>(backend::asDouble(in, vt));
+        value = static_cast<T>(vt->asDouble(in.node));
         return true;
     }
 };
@@ -865,7 +626,7 @@ struct BoolAdapter {
         std::vector<std::string>&,
         const std::string&) const
     {
-        backend::assignBool(out, value, vt);
+        vt->assignBool(out.node, value);
     }
 
     template<typename Schema>
@@ -877,11 +638,11 @@ struct BoolAdapter {
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        if (!backend::isBool(in, vt)) {
+        if (!vt->isBool(in.node)) {
             errors.push_back(ctx + ": expected bool");
             return false;
         }
-        value = backend::asBool(in, vt);
+        value = vt->asBool(in.node);
         return true;
     }
 };
@@ -896,7 +657,7 @@ struct StringAdapter {
         std::vector<std::string>&,
         const std::string&) const
     {
-        backend::assignString(out, value, vt);
+        vt->assignString(out.node, value);
     }
 
     template<typename Schema>
@@ -908,11 +669,11 @@ struct StringAdapter {
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        if (!backend::isString(in, vt)) {
+        if (!vt->isString(in.node)) {
             errors.push_back(ctx + ": expected string");
             return false;
         }
-        value = backend::asString(in, vt);
+        value = vt->asString(in.node);
         return true;
     }
 };
@@ -938,7 +699,7 @@ struct VariantTagAdapter {
             return;
         }
         if (auto mapped = holder->def.tagFor(*tag.var)) {
-            backend::assignString(out, *mapped, vt);
+            vt->assignString(out.node, *mapped);
         } else {
             errors.push_back(ctx + ": active alternative not registered for this variant");
         }
@@ -957,7 +718,7 @@ struct VariantTagAdapter {
             errors.push_back(ctx + ": null variant pointer");
             return false;
         }
-        if (!backend::isString(in, vt)) {
+        if (!vt->isString(in.node)) {
             errors.push_back(ctx + ": expected variant tag as string");
             return false;
         }
@@ -966,7 +727,7 @@ struct VariantTagAdapter {
             errors.push_back(ctx + ": no variant mapping registered for this type");
             return false;
         }
-        const auto name = backend::asString(in, vt);
+        const auto name = vt->asString(in.node);
         if (!holder->def.constructByTag(name, *tag.var)) {
             errors.push_back(ctx + ": unknown variant tag '" + name + "'");
             return false;
@@ -991,7 +752,7 @@ struct EnumAdapter {
     {
         if (def && !def->empty()) {
             if (auto name = def->nameFor(value)) {
-                backend::assignString(out, *name, vt);
+                vt->assignString(out.node, *name);
                 return;
             }
             std::string msg = ctx + ": unmapped enum value";
@@ -1001,7 +762,7 @@ struct EnumAdapter {
             errors.push_back(std::move(msg));
             return;
         }
-        backend::assignInt(out, static_cast<int>(value), vt);
+        vt->assignInt(out.node, static_cast<int>(value));
     }
 
     template<typename Schema>
@@ -1013,19 +774,19 @@ struct EnumAdapter {
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        if (def && !def->empty() && backend::isString(in, vt)) {
-            if (auto decoded = def->valueFor(backend::asString(in, vt))) {
+        if (def && !def->empty() && vt->isString(in.node)) {
+            if (auto decoded = def->valueFor(vt->asString(in.node))) {
                 value = *decoded;
                 return true;
             }
-            std::string msg = ctx + ": unknown enum label '" + backend::asString(in, vt) + "'";
+            std::string msg = ctx + ": unknown enum label '" + vt->asString(in.node) + "'";
             if (name && !name->empty()) {
                 msg.append(" for enum ").append(*name);
             }
             errors.push_back(std::move(msg));
             return false;
         }
-        if (!backend::isInt(in, vt)) {
+        if (!vt->isInt(in.node)) {
             std::string msg = ctx + ": expected enum as string or integer";
             if (name && !name->empty()) {
                 msg.append(" for enum ").append(*name);
@@ -1033,7 +794,7 @@ struct EnumAdapter {
             errors.push_back(std::move(msg));
             return false;
         }
-        value = static_cast<Enum>(backend::asInt(in, vt));
+        value = static_cast<Enum>(vt->asInt(in.node));
         return true;
     }
 };
@@ -1049,9 +810,9 @@ struct VectorAdapter {
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        backend::setArray(out, vt);
+        vt->setArray(out.node);
         for (std::size_t idx = 0; idx < value.size(); ++idx) {
-            auto child = backend::emplaceElement(out, vt);
+            auto child = backend::Value{vt->emplaceElement(out.node)};
             std::string elementCtx = ctx + "[" + std::to_string(idx) + "]";
             schema.template encodeInto<T>(vt, value[idx], child, errors, elementCtx);
         }
@@ -1066,15 +827,16 @@ struct VectorAdapter {
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        if (!backend::isArray(in, vt)) {
+        if (!vt->isArray(in.node)) {
             errors.push_back(ctx + ": expected array");
             return false;
         }
 
         value.clear();
-        value.reserve(backend::size(in, vt));
-        for (backend::ArrayIndex idx = 0; idx < backend::size(in, vt); ++idx) {
-            const auto entry = backend::elementConst(in, idx, vt);
+        const auto count = vt->size(in.node);
+        value.reserve(count);
+        for (backend::ArrayIndex idx = 0; idx < count; ++idx) {
+            const auto entry = backend::ConstValue{vt->indexIdxConst(in.node, idx)};
             T element{};
             std::string elementCtx = ctx + "[" + std::to_string(idx) + "]";
             if (!schema.template decodeInto<T>(vt, entry, element, errors, elementCtx)) {
@@ -1332,20 +1094,20 @@ public:
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        backend::setObject(out, vt);
+        vt->setObject(out.node);
         for (const auto& f : fields_) {
-            auto child = backend::emplaceMember(out, f.name, vt);
+            auto child = backend::Value{vt->emplaceMember(out.node, f.name)};
             const std::string fieldCtx = ctx.empty() ? f.name : ctx + "." + f.name;
             f.encode(vt, value, schema, child, errors, fieldCtx);
         }
         for (const auto& n : nested_) {
             const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
-            auto child = backend::emplaceMember(out, n.name, vt);
+            auto child = backend::Value{vt->emplaceMember(out.node, n.name)};
             n.def.encodeInto(vt, value, schema, child, errors, nestedCtx);
         }
         for (const auto& n : nestedArrays_) {
             const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
-            auto child = backend::emplaceMember(out, n.name, vt);
+            auto child = backend::Value{vt->emplaceMember(out.node, n.name)};
             n.def.encode(vt, value, schema, child, errors, nestedCtx);
         }
         for (const auto& m : merges_) {
@@ -1374,34 +1136,34 @@ public:
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        if (!backend::isObject(in, vt)) {
+        if (!vt->isObject(in.node)) {
             errors.push_back(ctx + ": expected object");
             return false;
         }
 
         for (const auto& f : fields_) {
-            if (!backend::has(in, f.name, vt)) {
+            if (!vt->has(in.node, f.name)) {
                 continue;
             }
-            const auto memberNode = backend::memberConst(in, f.name, vt);
+            const auto memberNode = backend::ConstValue{vt->indexKeyConst(in.node, f.name)};
             if (!f.decode(vt, memberNode, value, schema, errors, ctx + "." + f.name)) {
                 return false;
             }
         }
         for (const auto& n : nested_) {
-            if (!backend::has(in, n.name, vt)) {
+            if (!vt->has(in.node, n.name)) {
                 continue;
             }
-            const auto nestedNode = backend::memberConst(in, n.name, vt);
+            const auto nestedNode = backend::ConstValue{vt->indexKeyConst(in.node, n.name)};
             if (!n.def.decode(vt, nestedNode, value, schema, errors, ctx + "." + n.name)) {
                 return false;
             }
         }
         for (const auto& n : nestedArrays_) {
-            if (!backend::has(in, n.name, vt)) {
+            if (!vt->has(in.node, n.name)) {
                 continue;
             }
-            const auto nestedNode = backend::memberConst(in, n.name, vt);
+            const auto nestedNode = backend::ConstValue{vt->indexKeyConst(in.node, n.name)};
             if (!n.def.decode(vt, nestedNode, value, schema, errors, ctx + "." + n.name)) {
                 return false;
             }
@@ -1537,18 +1299,18 @@ public:
         const std::string& ctx) const
     {
         for (const auto& f : fields_) {
-            auto child = backend::emplaceMember(out, f.name, vt);
+            auto child = backend::Value{vt->emplaceMember(out.node, f.name)};
             const std::string fieldCtx = ctx.empty() ? f.name : ctx + "." + f.name;
             f.encode(vt, value, schema, child, errors, fieldCtx);
         }
         for (const auto& n : nested_) {
             const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
-            auto child = backend::emplaceMember(out, n.name, vt);
+            auto child = backend::Value{vt->emplaceMember(out.node, n.name)};
             n.def.encodeInto(vt, value, schema, child, errors, nestedCtx);
         }
         for (const auto& n : nestedArrays_) {
             const std::string nestedCtx = ctx.empty() ? n.name : ctx + "." + n.name;
-            auto child = backend::emplaceMember(out, n.name, vt);
+            auto child = backend::Value{vt->emplaceMember(out.node, n.name)};
             n.def.encode(vt, value, schema, child, errors, nestedCtx);
         }
         for (const auto& m : merges_) {
@@ -1564,33 +1326,33 @@ public:
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        if (!backend::isObject(in, vt)) {
+        if (!vt->isObject(in.node)) {
             errors.push_back(ctx + ": expected object");
             return false;
         }
         for (const auto& f : fields_) {
-            if (!backend::has(in, f.name, vt)) {
+            if (!vt->has(in.node, f.name)) {
                 continue;
             }
-            const auto memberNode = backend::memberConst(in, f.name, vt);
+            const auto memberNode = backend::ConstValue{vt->indexKeyConst(in.node, f.name)};
             if (!f.decode(vt, memberNode, value, schema, errors, ctx + "." + f.name)) {
                 return false;
             }
         }
         for (const auto& n : nested_) {
-            if (!backend::has(in, n.name, vt)) {
+            if (!vt->has(in.node, n.name)) {
                 continue;
             }
-            const auto nestedNode = backend::memberConst(in, n.name, vt);
+            const auto nestedNode = backend::ConstValue{vt->indexKeyConst(in.node, n.name)};
             if (!n.def.decode(vt, nestedNode, value, schema, errors, ctx + "." + n.name)) {
                 return false;
             }
         }
         for (const auto& n : nestedArrays_) {
-            if (!backend::has(in, n.name, vt)) {
+            if (!vt->has(in.node, n.name)) {
                 continue;
             }
-            const auto nestedNode = backend::memberConst(in, n.name, vt);
+            const auto nestedNode = backend::ConstValue{vt->indexKeyConst(in.node, n.name)};
             if (!n.def.decode(vt, nestedNode, value, schema, errors, ctx + "." + n.name)) {
                 return false;
             }
@@ -1839,7 +1601,7 @@ public:
                 return 0;
             }
             const auto span = def->slotCount(schema);
-            if (backend::size(in, vt) < start + span) {
+            if (vt->size(in.node) < start + span) {
                 errors.push_back(ctx + ": array too small for merged value");
                 return 0;
             }
@@ -1938,7 +1700,7 @@ public:
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        backend::setArray(out, vt);
+        vt->setArray(out.node);
         backend::ArrayIndex pos = 0;
         encodeAppend(vt, value, schema, out, errors, ctx, pos);
     }
@@ -1955,14 +1717,14 @@ public:
         for (const auto& item : items_) {
             switch (item.kind) {
                 case ItemKind::Element: {
-                    auto encoded = backend::emplaceElement(out, vt);
+                    auto encoded = backend::Value{vt->emplaceElement(out.node)};
                     const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
                     elements_[item.index].encode(vt, value, schema, encoded, errors, elementCtx);
                     ++pos;
                     break;
                 }
                 case ItemKind::Object: {
-                    auto encoded = backend::emplaceElement(out, vt);
+                    auto encoded = backend::Value{vt->emplaceElement(out.node)};
                     const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
                     objectElements_[item.index].encodeInto(
                         vt, value, schema, encoded, errors, elementCtx);
@@ -1970,7 +1732,7 @@ public:
                     break;
                 }
                 case ItemKind::Array: {
-                    auto encoded = backend::emplaceElement(out, vt);
+                    auto encoded = backend::Value{vt->emplaceElement(out.node)};
                     const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
                     arrayElements_[item.index].encode(
                         vt, value, schema, encoded, errors, elementCtx);
@@ -2019,12 +1781,12 @@ public:
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        if (!backend::isArray(in, vt)) {
+        if (!vt->isArray(in.node)) {
             errors.push_back(ctx + ": expected array");
             return false;
         }
         const auto required = slotCount(schema);
-        if (backend::size(in, vt) < start + required) {
+        if (vt->size(in.node) < start + required) {
             errors.push_back(ctx + ": array too small");
             return false;
         }
@@ -2032,7 +1794,7 @@ public:
         for (const auto& item : items_) {
             switch (item.kind) {
                 case ItemKind::Element: {
-                    const auto node = backend::elementConst(in, pos, vt);
+                    const auto node = backend::ConstValue{vt->indexIdxConst(in.node, pos)};
                     const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
                     if (!elements_[item.index].decode(vt, node, value, schema, errors, elementCtx))
                     {
@@ -2042,7 +1804,7 @@ public:
                     break;
                 }
                 case ItemKind::Object: {
-                    const auto node = backend::elementConst(in, pos, vt);
+                    const auto node = backend::ConstValue{vt->indexIdxConst(in.node, pos)};
                     const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
                     std::vector<std::string> nestedErrors;
                     if (!objectElements_[item.index].decode(
@@ -2055,7 +1817,7 @@ public:
                     break;
                 }
                 case ItemKind::Array: {
-                    const auto node = backend::elementConst(in, pos, vt);
+                    const auto node = backend::ConstValue{vt->indexIdxConst(in.node, pos)};
                     const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
                     if (!arrayElements_[item.index].decode(
                             vt, node, value, schema, errors, elementCtx))
@@ -2089,7 +1851,7 @@ public:
                 return false;
             }
             const auto branchSlots = matched->def.slotCount(schema);
-            if (backend::size(in, vt) < pos + branchSlots) {
+            if (vt->size(in.node) < pos + branchSlots) {
                 errors.push_back(ctx + ": array too small for conditional branch");
                 return false;
             }
