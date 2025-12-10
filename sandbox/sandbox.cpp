@@ -45,50 +45,40 @@ struct Data {
 
 // Schema is the user-owned aggregator for adapters and type definitions.
 template<typename T, typename Derived>
-struct ListAdapter {
-    void encode(
-        const aison::backend::Functions* vt,
-        const std::list<T>& value,
-        aison::backend::Value out,
-        Derived& schema,
-        std::vector<std::string>& errors,
-        const std::string& ctx) const
+struct ListAdapter : aison::AdapterBase<ListAdapter<T, Derived>, Derived> {
+    using Scope = aison::detail::AdapterScope<Derived>;
+
+    void encode2(const Scope& scope, const std::list<T>& src, aison::backend::Value dst) const
     {
-        vt->setArray(out.node);
+        auto vt = scope.backend();
+        vt->setArray(dst.node);
         std::size_t idx = 0;
-        for (const auto& element : value) {
-            auto child = aison::backend::Value{vt->emplaceElement(out.node)};
-            std::string elementCtx = ctx + "[" + std::to_string(idx) + "]";
-            schema.template encodeInto<T>(vt, element, child, errors, elementCtx);
+        for (const auto& srcElement : src) {
+            auto dstElement = aison::backend::Value{vt->emplaceElement(dst.node)};
+            scope.childIndex(idx).encodeInto(srcElement, dstElement);
             ++idx;
         }
     }
 
-    bool decode(
-        const aison::backend::Functions* vt,
-        aison::backend::ConstValue in,
-        std::list<T>& value,
-        Derived& schema,
-        std::vector<std::string>& errors,
-        const std::string& ctx) const
+    void decode2(const Scope& scope, aison::backend::ConstValue src, std::list<T>& dst) const
     {
-        if (!vt->isArray(in.node)) {
-            errors.push_back(ctx + ": expected array");
-            return false;
+        auto vt = scope.backend();
+        if (!vt->isArray(src.node)) {
+            scope.fail("expected array");
+            return;
         }
 
-        value.clear();
-        const auto count = vt->size(in.node);
-        for (std::size_t idx = 0; idx < count; ++idx) {
-            const auto entry = aison::backend::ConstValue{vt->indexIdxConst(in.node, idx)};
+        dst.clear();
+        auto count = vt->size(src.node);
+        for (std::size_t index = 0; index < count; ++index) {
+            auto srcElement = aison::backend::ConstValue{vt->indexIdxConst(src.node, index)};
+            auto elementCtx = scope.childIndex(index);
             T element{};
-            std::string elementCtx = ctx + "[" + std::to_string(idx) + "]";
-            if (!schema.template decodeInto<T>(vt, entry, element, errors, elementCtx)) {
-                return false;
+            if (!elementCtx.decodeInto(srcElement, element)) {
+                continue;
             }
-            value.push_back(std::move(element));
+            dst.push_back(std::move(element));
         }
-        return true;
     }
 };
 

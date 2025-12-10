@@ -35,7 +35,102 @@ struct HasInstallAdapter<
     T,
     std::void_t<decltype(std::declval<Derived&>().installAdapterFor(TypeTag<T>{}))>>
     : std::true_type {};
+
+template<typename Schema>
+class AdapterScope
+{
+public:
+    AdapterScope(
+        const backend::Functions* vt,
+        Schema& schema,
+        std::vector<std::string>& errors,
+        std::string ctx,
+        bool* ok)
+        : vt_(vt)
+        , schema_(schema)
+        , errors_(errors)
+        , ctx_(std::move(ctx))
+        , ok_(ok)
+    {}
+
+    const backend::Functions* backend() const { return vt_; }
+    const std::string& context() const { return ctx_; }
+
+    AdapterScope childIndex(std::size_t idx) const
+    {
+        return AdapterScope{vt_, schema_, errors_, ctx_ + "[" + std::to_string(idx) + "]", ok_};
+    }
+
+    void fail(std::string msg) const
+    {
+        if (ok_) {
+            *ok_ = false;
+        }
+        errors_.push_back(ctx_ + ": " + std::move(msg));
+    }
+
+    template<typename T>
+    void encodeInto(const T& value, backend::Value out) const
+    {
+        schema_.template encodeInto<T>(vt_, value, out, errors_, ctx_);
+    }
+
+    template<typename T>
+    bool decodeInto(backend::ConstValue in, T& value) const
+    {
+        if (!schema_.template decodeInto<T>(vt_, in, value, errors_, ctx_)) {
+            if (ok_) {
+                *ok_ = false;
+            }
+            return false;
+        }
+        return true;
+    }
+
+private:
+    const backend::Functions* vt_{};
+    Schema& schema_;
+    std::vector<std::string>& errors_;
+    std::string ctx_;
+    bool* ok_{};
+};
+
 }  // namespace detail
+
+template<typename DerivedAdapter, typename Schema>
+struct AdapterBase {
+    using Scope = detail::AdapterScope<Schema>;
+
+    template<typename T>
+    void encode(
+        const backend::Functions* vt,
+        const T& value,
+        backend::Value out,
+        Schema& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
+    {
+        bool ok = true;
+        Scope scope{vt, schema, errors, ctx, &ok};
+        static_cast<const DerivedAdapter*>(this)->encode2(scope, value, out);
+        (void)ok;
+    }
+
+    template<typename T>
+    bool decode(
+        const backend::Functions* vt,
+        backend::ConstValue in,
+        T& value,
+        Schema& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
+    {
+        bool ok = true;
+        Scope scope{vt, schema, errors, ctx, &ok};
+        static_cast<const DerivedAdapter*>(this)->decode2(scope, in, value);
+        return ok;
+    }
+};
 
 template<typename T, typename Derived>
 class ObjectDef;
