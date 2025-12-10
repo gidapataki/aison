@@ -32,12 +32,13 @@ TEST_CASE("object merge encodes and decodes at top level")
     f.z = 3;
     f.bar = Bar{1, 2};
 
-    aison::backend::Value encodedValue;
+    auto encodedOwned = aison::backend::makeObject();
+    auto& encodedValue = encodedOwned.value;
     auto encoded = vs->encodeResult(f, encodedValue);
     REQUIRE(encoded);
-    CHECK(encodedValue["x"].asInt() == 1);
-    CHECK(encodedValue["y"].asInt() == 2);
-    CHECK(encodedValue["z"].asInt() == 3);
+    CHECK(aison::backend::asInt(aison::backend::member(encodedValue, "x")) == 1);
+    CHECK(aison::backend::asInt(aison::backend::member(encodedValue, "y")) == 2);
+    CHECK(aison::backend::asInt(aison::backend::member(encodedValue, "z")) == 3);
 
     Foo roundtrip{};
     auto decoded = vs->decodeResult(encodedValue, roundtrip);
@@ -114,14 +115,15 @@ TEST_CASE("array merges compose positional slots")
     f.z = 3;
     f.bar = Bar{1, 2};
 
-    aison::backend::Value encodedValue;
+    auto encodedOwned = aison::backend::makeObject();
+    auto& encodedValue = encodedOwned.value;
     auto encoded = vs->encodeResult(f, encodedValue);
     REQUIRE(encoded);
-    REQUIRE(encodedValue.isArray());
-    REQUIRE(encodedValue.size() == 3);
-    CHECK(encodedValue[0].asInt() == 1);
-    CHECK(encodedValue[1].asInt() == 2);
-    CHECK(encodedValue[2].asInt() == 3);
+    REQUIRE(aison::backend::isArray(encodedValue));
+    REQUIRE(aison::backend::size(encodedValue) == 3);
+    CHECK(aison::backend::asInt(aison::backend::element(encodedValue, 0)) == 1);
+    CHECK(aison::backend::asInt(aison::backend::element(encodedValue, 1)) == 2);
+    CHECK(aison::backend::asInt(aison::backend::element(encodedValue, 2)) == 3);
 
     Foo roundtrip{};
     auto decoded = vs->decodeResult(encodedValue, roundtrip);
@@ -175,8 +177,10 @@ TEST_CASE("unknown enum values report decode errors")
     REQUIRE(vs);
 
     Holder h{};
-    aison::backend::Value node = aison::backend::Value::object();
-    node.set("c", aison::backend::Value("green"));
+    auto nodeOwned = aison::backend::makeObject();
+    auto& node = nodeOwned.value;
+    auto member = aison::backend::emplaceMember(node, "c");
+    aison::backend::assignString(member, "green");
 
     auto result = vs->decodeResult(node, h);
     CHECK_FALSE(result);
@@ -223,12 +227,13 @@ TEST_CASE("enum-based conditional mapping encodes/decodes branches")
     Foo f{};
     f.kind = Kind::kInt;
     f.i = 7;
-    aison::backend::Value encValue;
+    auto encOwned = aison::backend::makeObject();
+    auto& encValue = encOwned.value;
     auto enc = vs->encodeResult(f, encValue);
     REQUIRE(enc);
-    CHECK(encValue["i"].asInt() == 7);
-    CHECK(encValue.isMember("kind"));
-    CHECK_FALSE(encValue.isMember("s"));
+    CHECK(aison::backend::asInt(aison::backend::member(encValue, "i")) == 7);
+    CHECK(aison::backend::isMember(encValue, "kind"));
+    CHECK_FALSE(aison::backend::isMember(encValue, "s"));
 
     Foo round{};
     auto dec = vs->decodeResult(encValue, round);
@@ -253,9 +258,10 @@ TEST_CASE("enum conditional rejects unknown branch at decode")
     auto vs = schema.validate();
     REQUIRE(vs);
 
-    aison::backend::Value node = aison::backend::Value::object();
-    node["kind"] = static_cast<int>(Kind::kStr);  // unmapped branch
-    node["i"] = 3;
+    auto nodeOwned = aison::backend::makeObject();
+    auto& node = nodeOwned.value;
+    aison::backend::assignInt(aison::backend::emplaceMember(node, "kind"), static_cast<int>(Kind::kStr));  // unmapped branch
+    aison::backend::assignInt(aison::backend::emplaceMember(node, "i"), 3);
 
     Foo out{};
     auto res = vs->decodeResult(node, out, "foo");
@@ -311,12 +317,13 @@ TEST_CASE("array enum conditional encodes and decodes branches")
     Foo in{};
     in.kind = Kind::kA;
     in.a = 11;
-    aison::backend::Value encValue;
+    auto encOwned = aison::backend::makeObject();
+    auto& encValue = encOwned.value;
     auto enc = vs->encodeResult(in, encValue);
     REQUIRE(enc);
-    REQUIRE(encValue.isArray());
-    CHECK(encValue.size() == 2);
-    CHECK(encValue[1].asInt() == 11);
+    REQUIRE(aison::backend::isArray(encValue));
+    CHECK(aison::backend::size(encValue) == 2);
+    CHECK(aison::backend::asInt(aison::backend::element(encValue, 1)) == 11);
 
     Foo round{};
     auto dec = vs->decodeResult(encValue, round);

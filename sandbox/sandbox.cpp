@@ -104,7 +104,8 @@ int main()
         return 1;
     }
 
-    aison::backend::Value root;
+    auto rootOwned = aison::backend::makeObject();
+    auto& root = rootOwned.value;
     auto res = vs->encodeResult(payload, root);
     if (!res) {
         for (auto& err : res.errors) {
