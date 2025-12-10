@@ -106,7 +106,7 @@ int main()
 
     std::shared_ptr<void> rootStorage;
     auto root = aison::backend::makeObject(rootStorage);
-    auto res = vs->encodeResult(payload, root);
+    auto res = vs->encodeResult(payload, root, aison::backend::defaultVTable());
     if (!res) {
         for (auto& err : res.errors) {
             std::cerr << err << "\n";

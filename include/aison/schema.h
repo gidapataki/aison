@@ -2399,26 +2399,45 @@ public:
     }
 
     template<typename T>
-    Result encodeResult(const T& value, backend::Value& out)
+    Result encodeResult(const T& value, backend::Value& out, const backend::VTable* vt)
     {
         Result result;
-        encodeInto<T>(value, out, result.errors, contextName<T>());
+        encodeInto<T>(value, out, result.errors, contextName<T>(), vt);
         return result;
+    }
+
+    template<typename T>
+    void encodeInto(const T& value, backend::Value& out, const backend::VTable* vt)
+    {
+        std::vector<std::string> errors;
+        encodeInto<T>(value, out, errors, contextName<T>(), vt);
     }
 
     template<typename T>
     void encodeInto(const T& value, backend::Value& out)
     {
         std::vector<std::string> errors;
-        encodeInto<T>(value, out, errors, contextName<T>());
+        encodeInto<T>(value, out, errors, contextName<T>(), backend::defaultVTable());
     }
 
     template<typename T>
-    Result decodeResult(const backend::Value& in, T& value, const std::string& ctx = {})
+    void encodeInto(
+        const T& value, backend::Value& out, std::vector<std::string>& errors,
+        const std::string& ctx)
+    {
+        encodeInto<T>(value, out, errors, ctx, backend::defaultVTable());
+    }
+
+    template<typename T>
+    Result decodeResult(
+        const backend::Value& in,
+        T& value,
+        const backend::VTable* vt,
+        const std::string& ctx = {})
     {
         Result result;
         const std::string& effective = ctx.empty() ? contextName<T>() : ctx;
-        if (!decodeInto<T>(in, value, result.errors, effective)) {
+        if (!decodeInto<T>(in, value, result.errors, effective, vt)) {
             if (result.errors.empty()) {
                 result.errors.push_back("decode failed");
             }
@@ -2431,8 +2450,12 @@ public:
         const T& value,
         backend::Value& out,
         std::vector<std::string>& errors,
-        const std::string& ctx)
+        const std::string& ctx,
+        const backend::VTable* vt)
     {
+        if (!vt) {
+            vt = backend::defaultVTable();
+        }
         if (!out.node) {
             errors.push_back(ctx + ": output value is null");
             return;
@@ -2456,8 +2479,12 @@ public:
         const backend::Value& in,
         T& value,
         std::vector<std::string>& errors,
-        const std::string& ctx)
+        const std::string& ctx,
+        const backend::VTable* vt)
     {
+        if (!vt) {
+            vt = backend::defaultVTable();
+        }
         if (!in.node) {
             errors.push_back(ctx + ": input value is null");
             return false;
@@ -2472,6 +2499,14 @@ public:
 
         auto& adapter = this->template adapter<T>();
         return adapter.decode(in, &value, self(), errors, ctx);
+    }
+
+    template<typename T>
+    bool decodeInto(
+        const backend::Value& in, T& value, std::vector<std::string>& errors,
+        const std::string& ctx)
+    {
+        return decodeInto<T>(in, value, errors, ctx, backend::defaultVTable());
     }
 
     template<typename T>
