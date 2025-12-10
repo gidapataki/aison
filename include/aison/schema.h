@@ -42,6 +42,121 @@ struct VariantTag {
     Variant* var{};
 };
 
+namespace detail {
+template<typename R, typename... Args>
+class SmallCallback
+{
+public:
+    SmallCallback() = default;
+
+    SmallCallback(SmallCallback&& other) noexcept { moveFrom(std::move(other)); }
+    SmallCallback& operator=(SmallCallback&& other) noexcept
+    {
+        if (this != &other) {
+            reset();
+            moveFrom(std::move(other));
+        }
+        return *this;
+    }
+
+    SmallCallback(const SmallCallback& other)
+    {
+        copyFrom(other);
+    }
+    SmallCallback& operator=(const SmallCallback& other)
+    {
+        if (this != &other) {
+            reset();
+            copyFrom(other);
+        }
+        return *this;
+    }
+
+    ~SmallCallback() { reset(); }
+
+    template<typename F>
+    explicit SmallCallback(F&& fn)
+    {
+        emplace(std::forward<F>(fn));
+    }
+
+    template<typename F>
+    SmallCallback& operator=(F&& fn)
+    {
+        emplace(std::forward<F>(fn));
+        return *this;
+    }
+
+    template<typename F>
+    void emplace(F&& fn)
+    {
+        reset();
+        using Fn = std::decay_t<F>;
+        ctx_ = new Fn(std::forward<F>(fn));
+        call_ = [](void* ctx, Args... args) -> R {
+            return (*static_cast<Fn*>(ctx))(std::forward<Args>(args)...);
+        };
+        destroy_ = [](void* ctx) { delete static_cast<Fn*>(ctx); };
+        clone_ = [](void* ctx) -> void* { return new Fn(*static_cast<Fn*>(ctx)); };
+    }
+
+    explicit operator bool() const { return call_ != nullptr; }
+
+    R operator()(Args... args) const
+    {
+        if constexpr (std::is_void_v<R>) {
+            if (call_) {
+                call_(ctx_, std::forward<Args>(args)...);
+            }
+        } else {
+            if (call_) {
+                return call_(ctx_, std::forward<Args>(args)...);
+            }
+            return R{};
+        }
+    }
+
+private:
+    void reset()
+    {
+        if (destroy_) {
+            destroy_(ctx_);
+        }
+        ctx_ = nullptr;
+        call_ = nullptr;
+        destroy_ = nullptr;
+        clone_ = nullptr;
+    }
+
+    void copyFrom(const SmallCallback& other)
+    {
+        call_ = other.call_;
+        destroy_ = other.destroy_;
+        clone_ = other.clone_;
+        if (other.ctx_ && clone_) {
+            ctx_ = clone_(other.ctx_);
+        }
+    }
+
+    void moveFrom(SmallCallback&& other)
+    {
+        ctx_ = other.ctx_;
+        call_ = other.call_;
+        destroy_ = other.destroy_;
+        clone_ = other.clone_;
+        other.ctx_ = nullptr;
+        other.call_ = nullptr;
+        other.destroy_ = nullptr;
+        other.clone_ = nullptr;
+    }
+
+    void* ctx_ = nullptr;
+    R (*call_)(void*, Args...) = nullptr;
+    void (*destroy_)(void*) = nullptr;
+    void* (*clone_)(void*) = nullptr;
+};
+}  // namespace detail
+
 template<typename Variant>
 VariantTag<Variant> discriminator(Variant& v)
 {
@@ -171,7 +286,7 @@ private:
     struct Entry {
         TypeId id{};
         std::string tag;
-        std::function<void(Variant&)> assignDefault;
+        detail::SmallCallback<void, Variant&> assignDefault;
     };
 
     std::vector<Entry> entries_;
@@ -1234,23 +1349,25 @@ private:
         detail::MemberKey rootKey;
         int depth = 1;
         detail::MemberKey key;
-        std::function<void(
-            const backend::Functions* vt,
+        detail::SmallCallback<
+            void,
+            const backend::Functions*,
             const T&,
             Derived&,
             backend::Value,
             std::vector<std::string>&,
-            const std::string&)>
+            const std::string&>
             encode;
-        std::function<bool(
-            const backend::Functions* vt,
+        detail::SmallCallback<
+            bool,
+            const backend::Functions*,
             backend::ConstValue,
             T&,
             Derived&,
             std::vector<std::string>&,
-            const std::string&)>
+            const std::string&>
             decode;
-        std::function<void(Derived&, std::vector<std::string>&, const std::string&)>
+        detail::SmallCallback<void, Derived&, std::vector<std::string>&, const std::string&>
             validateAdapter;
     };
     struct Condition {
@@ -1258,14 +1375,14 @@ private:
         Kind kind{};
         detail::MemberKey discKey;
         int depth = 1;
-        std::function<int64_t(const T&)> getEnum;
-        std::function<void(Derived&, std::vector<std::string>&, const std::string&)>
+        detail::SmallCallback<int64_t, const T&> getEnum;
+        detail::SmallCallback<void, Derived&, std::vector<std::string>&, const std::string&>
             validateDiscriminator;
         std::string schemaError;
 
         struct Branch {
             std::string label;
-            std::function<bool(const T&)> predicate;
+            detail::SmallCallback<bool, const T&> predicate;
             ObjectDef def;
         };
 
@@ -1286,26 +1403,32 @@ private:
     struct Merge {
         detail::MemberKey rootKey;
         int depth = 1;
-        std::function<void(
-            const backend::Functions* vt,
+        detail::SmallCallback<
+            void,
+            const backend::Functions*,
             const T&,
             Derived&,
             backend::Value,
             std::vector<std::string>&,
-            const std::string&)>
+            const std::string&>
             encode;
-        std::function<bool(
-            const backend::Functions* vt,
+        detail::SmallCallback<
+            bool,
+            const backend::Functions*,
             backend::ConstValue,
             T&,
             Derived&,
             std::vector<std::string>&,
-            const std::string&)>
+            const std::string&>
             decode;
-        std::function<void(
-            detail::MappingTracker&, std::vector<std::string>&, Derived&, const std::string&)>
+        detail::SmallCallback<
+            void,
+            detail::MappingTracker&,
+            std::vector<std::string>&,
+            Derived&,
+            const std::string&>
             validate;
-        std::function<bool(Derived&)> hasCondition;
+        detail::SmallCallback<bool, Derived&> hasCondition;
     };
     std::vector<Merge> merges_;
     std::unique_ptr<Condition> condition_;
@@ -1839,23 +1962,25 @@ private:
         detail::MemberKey rootKey;
         int depth = 1;
         detail::MemberKey key;
-        std::function<void(
+        detail::SmallCallback<
+            void,
             const backend::Functions*,
             const T&,
             Derived&,
             backend::Value,
             std::vector<std::string>&,
-            const std::string&)>
+            const std::string&>
             encode;
-        std::function<bool(
+        detail::SmallCallback<
+            bool,
             const backend::Functions*,
             backend::ConstValue,
             T&,
             Derived&,
             std::vector<std::string>&,
-            const std::string&)>
+            const std::string&>
             decode;
-        std::function<void(Derived&, std::vector<std::string>&, const std::string&)>
+        detail::SmallCallback<void, Derived&, std::vector<std::string>&, const std::string&>
             validateAdapter;
     };
     struct Condition {
@@ -1863,14 +1988,14 @@ private:
         Kind kind{};
         detail::MemberKey discKey;
         int depth = 1;
-        std::function<int64_t(const T&)> getEnum;
-        std::function<void(Derived&, std::vector<std::string>&, const std::string&)>
+        detail::SmallCallback<int64_t, const T&> getEnum;
+        detail::SmallCallback<void, Derived&, std::vector<std::string>&, const std::string&>
             validateDiscriminator;
         std::string schemaError;
 
         struct Branch {
             std::string label;
-            std::function<bool(const T&)> predicate;
+            detail::SmallCallback<bool, const T&> predicate;
             ArrayDef def;
         };
 
@@ -1885,29 +2010,35 @@ private:
     struct Merge {
         detail::MemberKey parentKey;
         int depth = 1;
-        std::function<void(
+        detail::SmallCallback<
+            void,
             const backend::Functions*,
             const T&,
             Derived&,
             backend::Value,
             std::vector<std::string>&,
             const std::string&,
-            std::size_t&)>
+            std::size_t&>
             encode;
-        std::function<std::size_t(
+        detail::SmallCallback<
+            std::size_t,
             const backend::Functions*,
             backend::ConstValue,
             std::size_t,
             T&,
             Derived&,
             std::vector<std::string>&,
-            const std::string&)>
+            const std::string&>
             decode;
-        std::function<void(
-            detail::MappingTracker&, std::vector<std::string>&, Derived&, const std::string&)>
+        detail::SmallCallback<
+            void,
+            detail::MappingTracker&,
+            std::vector<std::string>&,
+            Derived&,
+            const std::string&>
             validate;
-        std::function<std::size_t(Derived&)> slotCount;
-        std::function<bool(Derived&)> hasCondition;
+        detail::SmallCallback<std::size_t, Derived&> slotCount;
+        detail::SmallCallback<bool, Derived&> hasCondition;
     };
     std::vector<Merge> merges_;
     std::unique_ptr<Condition> condition_;
