@@ -26,6 +26,8 @@ struct VTable {
     std::shared_ptr<void> (*makeArray)();
     void* (*emplaceMember)(void* parent, const std::string& key);
     void* (*emplaceElement)(void* parent);
+    void (*setObject)(void* node);
+    void (*setArray)(void* node);
 
     bool (*isObject)(const void*);
     bool (*isArray)(const void*);
@@ -124,10 +126,7 @@ public:
     {
         return Value(vt_, storage_, vt_->emplaceMember(node_, key));
     }
-    Value emplaceElement()
-    {
-        return Value(vt_, storage_, vt_->emplaceElement(node_));
-    }
+    Value emplaceElement() { return Value(vt_, storage_, vt_->emplaceElement(node_)); }
 
     bool has(const std::string& key) const { return vt_->has(node_, key); }
     bool isMember(const std::string& key) const { return vt_->has(node_, key); }
@@ -202,91 +201,74 @@ inline std::shared_ptr<void> makeJsonValue(Json::Value v)
 
 inline const VTable* jsoncppVTable()
 {
-    static VTable vt{
-        // makeObject
-        []() { return makeJsonValue(Json::Value(Json::objectValue)); },
-        // makeArray
-        []() { return makeJsonValue(Json::Value(Json::arrayValue)); },
-        // emplaceMember
-        [](void* parent, const std::string& key) -> void* {
+    static const VTable vt = [] {
+        VTable v{};
+        v.makeObject = []() { return makeJsonValue(Json::Value(Json::objectValue)); };
+        v.makeArray = []() { return makeJsonValue(Json::Value(Json::arrayValue)); };
+        v.emplaceMember = [](void* parent, const std::string& key) -> void* {
             auto* obj = static_cast<Json::Value*>(parent);
             return &(*obj)[key];
-        },
-        // emplaceElement
-        [](void* parent) -> void* {
+        };
+        v.emplaceElement = [](void* parent) -> void* {
             auto* arr = static_cast<Json::Value*>(parent);
             arr->append(Json::Value());
             return &((*arr)[static_cast<Json::ArrayIndex>(arr->size() - 1)]);
-        },
-        // isObject
-        [](const void* n) { return static_cast<const Json::Value*>(n)->isObject(); },
-        // isArray
-        [](const void* n) { return static_cast<const Json::Value*>(n)->isArray(); },
-        // isString
-        [](const void* n) { return static_cast<const Json::Value*>(n)->isString(); },
-        // isBool
-        [](const void* n) { return static_cast<const Json::Value*>(n)->isBool(); },
-        // isIntegral
-        [](const void* n) { return static_cast<const Json::Value*>(n)->isIntegral(); },
-        // isInt
-        [](const void* n) { return static_cast<const Json::Value*>(n)->isInt(); },
-        // isDouble
-        [](const void* n) { return static_cast<const Json::Value*>(n)->isDouble(); },
-        // size
-        [](const void* n) {
+        };
+        v.setObject = [](void* n) {
+            *static_cast<Json::Value*>(n) = Json::Value(Json::objectValue);
+        };
+        v.setArray = [](void* n) { *static_cast<Json::Value*>(n) = Json::Value(Json::arrayValue); };
+        v.isObject = [](const void* n) { return static_cast<const Json::Value*>(n)->isObject(); };
+        v.isArray = [](const void* n) { return static_cast<const Json::Value*>(n)->isArray(); };
+        v.isString = [](const void* n) { return static_cast<const Json::Value*>(n)->isString(); };
+        v.isBool = [](const void* n) { return static_cast<const Json::Value*>(n)->isBool(); };
+        v.isIntegral = [](const void* n) {
+            return static_cast<const Json::Value*>(n)->isIntegral();
+        };
+        v.isInt = [](const void* n) { return static_cast<const Json::Value*>(n)->isInt(); };
+        v.isDouble = [](const void* n) { return static_cast<const Json::Value*>(n)->isDouble(); };
+        v.size = [](const void* n) {
             return static_cast<ArrayIndex>(static_cast<const Json::Value*>(n)->size());
-        },
-        // memberNames
-        [](const void* n) { return static_cast<const Json::Value*>(n)->getMemberNames(); },
-        // has
-        [](const void* n, const std::string& key) {
+        };
+        v.memberNames = [](const void* n) {
+            return static_cast<const Json::Value*>(n)->getMemberNames();
+        };
+        v.has = [](const void* n, const std::string& key) {
             return static_cast<const Json::Value*>(n)->isMember(key);
-        },
-        // indexKey (mutable)
-        [](void* n, const std::string& key) -> void* {
+        };
+        v.indexKey = [](void* n, const std::string& key) -> void* {
             return &(*static_cast<Json::Value*>(n))[key];
-        },
-        // indexKeyConst
-        [](const void* n, const std::string& key) -> const void* {
+        };
+        v.indexKeyConst = [](const void* n, const std::string& key) -> const void* {
             return &(*static_cast<const Json::Value*>(n))[key];
-        },
-        // indexIdx
-        [](void* n, ArrayIndex idx) -> void* {
+        };
+        v.indexIdx = [](void* n, ArrayIndex idx) -> void* {
             return &(*static_cast<Json::Value*>(n))[static_cast<Json::ArrayIndex>(idx)];
-        },
-        // indexIdxConst
-        [](const void* n, ArrayIndex idx) -> const void* {
+        };
+        v.indexIdxConst = [](const void* n, ArrayIndex idx) -> const void* {
             return &(*static_cast<const Json::Value*>(n))[static_cast<Json::ArrayIndex>(idx)];
-        },
-        // append
-        [](void* n, const void* v) {
-            static_cast<Json::Value*>(n)->append(*static_cast<const Json::Value*>(v));
-        },
-        // set
-        [](void* n, const std::string& key, const void* v) {
-            (*static_cast<Json::Value*>(n))[key] = *static_cast<const Json::Value*>(v);
-        },
-        // asString
-        [](const void* n) { return static_cast<const Json::Value*>(n)->asString(); },
-        // asInt
-        [](const void* n) { return static_cast<const Json::Value*>(n)->asInt(); },
-        // asDouble
-        [](const void* n) { return static_cast<const Json::Value*>(n)->asDouble(); },
-        // asBool
-        [](const void* n) { return static_cast<const Json::Value*>(n)->asBool(); },
-        // assignString
-        [](void* n, const std::string& v) { *static_cast<Json::Value*>(n) = v; },
-        // assignBool
-        [](void* n, bool v) { *static_cast<Json::Value*>(n) = v; },
-        // assignInt
-        [](void* n, int v) { *static_cast<Json::Value*>(n) = v; },
-        // assignDouble
-        [](void* n, double v) { *static_cast<Json::Value*>(n) = v; },
-        // assignValue
-        [](void* n, const void* v) {
-            *static_cast<Json::Value*>(n) = *static_cast<const Json::Value*>(v);
-        },
-    };
+        };
+        v.append = [](void* n, const void* vptr) {
+            static_cast<Json::Value*>(n)->append(*static_cast<const Json::Value*>(vptr));
+        };
+        v.set = [](void* n, const std::string& key, const void* vptr) {
+            (*static_cast<Json::Value*>(n))[key] = *static_cast<const Json::Value*>(vptr);
+        };
+        v.asString = [](const void* n) { return static_cast<const Json::Value*>(n)->asString(); };
+        v.asInt = [](const void* n) { return static_cast<const Json::Value*>(n)->asInt(); };
+        v.asDouble = [](const void* n) { return static_cast<const Json::Value*>(n)->asDouble(); };
+        v.asBool = [](const void* n) { return static_cast<const Json::Value*>(n)->asBool(); };
+        v.assignString = [](void* n, const std::string& vstr) {
+            *static_cast<Json::Value*>(n) = vstr;
+        };
+        v.assignBool = [](void* n, bool vb) { *static_cast<Json::Value*>(n) = vb; };
+        v.assignInt = [](void* n, int vi) { *static_cast<Json::Value*>(n) = vi; };
+        v.assignDouble = [](void* n, double vd) { *static_cast<Json::Value*>(n) = vd; };
+        v.assignValue = [](void* n, const void* vptr) {
+            *static_cast<Json::Value*>(n) = *static_cast<const Json::Value*>(vptr);
+        };
+        return v;
+    }();
     return &vt;
 }
 
@@ -1848,7 +1830,7 @@ public:
         backend::ArrayIndex pos = 0;
         for (const auto& item : items_) {
             switch (item.kind) {
-            case ItemKind::Element: {
+                case ItemKind::Element: {
                     backend::Value encoded;
                     const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
                     elements_[item.index].encode(value, schema, encoded, errors, elementCtx);
