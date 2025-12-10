@@ -41,3 +41,6 @@ add_executable(tests
 target_include_directories(tests PRIVATE include third_party)
 target_link_libraries(tests PRIVATE jsoncpp_static)
 add_test(NAME schema_tests COMMAND tests)
+add_executable(heavy_schema tests/heavy_schema.cpp)
+target_link_libraries(heavy_schema PRIVATE jsoncpp_static)
+target_include_directories(heavy_schema PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
