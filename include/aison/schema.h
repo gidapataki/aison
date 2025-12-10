@@ -67,7 +67,10 @@ struct Value {
 
 const VTable* defaultVTable();
 
-inline Value wrap(void* node) { return Value{node}; }
+inline Value wrap(void* node)
+{
+    return Value{node};
+}
 
 inline Value makeObject(std::shared_ptr<void>& storage, const VTable* vt = defaultVTable())
 {
@@ -141,7 +144,8 @@ inline void append(Value arr, const Value& v, const VTable* vt = defaultVTable()
     vt->append(arr.node, v.node);
 }
 
-inline void set(Value obj, const std::string& key, const Value& v, const VTable* vt = defaultVTable())
+inline void set(
+    Value obj, const std::string& key, const Value& v, const VTable* vt = defaultVTable())
 {
     vt->set(obj.node, key, v.node);
 }
@@ -321,44 +325,6 @@ inline const VTable* defaultVTable()
     return detail::jsoncppVTable();
 }
 
-inline void writeJson(const Value& v, std::ostream& os)
-{
-    std::function<Json::Value(const Value&)> build = [&](const Value& node) -> Json::Value {
-        if (isObject(node)) {
-            Json::Value obj(Json::objectValue);
-            for (const auto& name : memberNames(node)) {
-                obj[name] = build(memberConst(node, name));
-            }
-            return obj;
-        }
-        if (isArray(node)) {
-            Json::Value arr(Json::arrayValue);
-            for (backend::ArrayIndex i = 0; i < size(node); ++i) {
-                arr[static_cast<Json::ArrayIndex>(i)] = build(elementConst(node, i));
-            }
-            return arr;
-        }
-        if (isString(node)) {
-            return Json::Value(asString(node));
-        }
-        if (isBool(node)) {
-            return Json::Value(asBool(node));
-        }
-        if (isIntegral(node)) {
-            return Json::Value(asInt(node));
-        }
-        if (isDouble(node)) {
-            return Json::Value(asDouble(node));
-        }
-        return Json::Value();
-    };
-
-    auto jsonVal = build(v);
-    Json::StreamWriterBuilder builder;
-    builder["indentation"] = "  ";
-    auto writer = std::unique_ptr<Json::StreamWriter>(builder.newStreamWriter());
-    writer->write(jsonVal, &os);
-}
 }  // namespace backend
 
 using TypeId = std::uintptr_t;
@@ -756,11 +722,8 @@ template<typename T>
 struct ValueAdapter {
     template<typename Schema>
     void encode(
-        const T& value,
-        backend::Value& out,
-        Schema&,
-        std::vector<std::string>&,
-        const std::string&) const
+        const T& value, backend::Value& out, Schema&, std::vector<std::string>&, const std::string&)
+        const
     {
         backend::assignInt(out, static_cast<int>(value));
     }
@@ -786,11 +749,8 @@ template<typename T>
 struct FloatingAdapter {
     template<typename Schema>
     void encode(
-        const T& value,
-        backend::Value& out,
-        Schema&,
-        std::vector<std::string>&,
-        const std::string&) const
+        const T& value, backend::Value& out, Schema&, std::vector<std::string>&, const std::string&)
+        const
     {
         backend::assignDouble(out, static_cast<double>(value));
     }
@@ -1759,11 +1719,7 @@ public:
                 return 0;
             }
             if (!def->decodeRange(
-                    in,
-                    start,
-                    detail::memberAccess(value, member),
-                    schema,
-                    errors,
+                    in, start, detail::memberAccess(value, member), schema, errors,
                     ctx + "[" + std::to_string(start) + "]"))
             {
                 return 0;
@@ -2422,7 +2378,9 @@ public:
 
     template<typename T>
     void encodeInto(
-        const T& value, backend::Value& out, std::vector<std::string>& errors,
+        const T& value,
+        backend::Value& out,
+        std::vector<std::string>& errors,
         const std::string& ctx)
     {
         encodeInto<T>(value, out, errors, ctx, backend::defaultVTable());
@@ -2430,10 +2388,7 @@ public:
 
     template<typename T>
     Result decodeResult(
-        const backend::Value& in,
-        T& value,
-        const backend::VTable* vt,
-        const std::string& ctx = {})
+        const backend::Value& in, T& value, const backend::VTable* vt, const std::string& ctx = {})
     {
         Result result;
         const std::string& effective = ctx.empty() ? contextName<T>() : ctx;
@@ -2503,7 +2458,9 @@ public:
 
     template<typename T>
     bool decodeInto(
-        const backend::Value& in, T& value, std::vector<std::string>& errors,
+        const backend::Value& in,
+        T& value,
+        std::vector<std::string>& errors,
         const std::string& ctx)
     {
         return decodeInto<T>(in, value, errors, ctx, backend::defaultVTable());
