@@ -67,245 +67,241 @@ struct ConstValue {
 
 const VTable* defaultVTable();
 
-inline bool isObject(const Value& v, const VTable* vt = defaultVTable())
+inline bool isObject(const Value& v, const VTable* vt)
 {
     return vt->isObject(v.node);
 }
 
-inline bool isObject(const ConstValue& v, const VTable* vt = defaultVTable())
+inline bool isObject(const ConstValue& v, const VTable* vt)
 {
     return vt->isObject(v.node);
 }
 
-inline bool isArray(const Value& v, const VTable* vt = defaultVTable())
+inline bool isArray(const Value& v, const VTable* vt)
 {
     return vt->isArray(v.node);
 }
 
-inline bool isArray(const ConstValue& v, const VTable* vt = defaultVTable())
+inline bool isArray(const ConstValue& v, const VTable* vt)
 {
     return vt->isArray(v.node);
 }
 
-inline bool isString(const Value& v, const VTable* vt = defaultVTable())
+inline bool isString(const Value& v, const VTable* vt)
 {
     return vt->isString(v.node);
 }
 
-inline bool isString(const ConstValue& v, const VTable* vt = defaultVTable())
+inline bool isString(const ConstValue& v, const VTable* vt)
 {
     return vt->isString(v.node);
 }
 
-inline bool isBool(const Value& v, const VTable* vt = defaultVTable())
+inline bool isBool(const Value& v, const VTable* vt)
 {
     return vt->isBool(v.node);
 }
 
-inline bool isBool(const ConstValue& v, const VTable* vt = defaultVTable())
+inline bool isBool(const ConstValue& v, const VTable* vt)
 {
     return vt->isBool(v.node);
 }
 
-inline bool isIntegral(const Value& v, const VTable* vt = defaultVTable())
+inline bool isIntegral(const Value& v, const VTable* vt)
 {
     return vt->isIntegral(v.node);
 }
 
-inline bool isIntegral(const ConstValue& v, const VTable* vt = defaultVTable())
+inline bool isIntegral(const ConstValue& v, const VTable* vt)
 {
     return vt->isIntegral(v.node);
 }
 
-inline bool isInt(const Value& v, const VTable* vt = defaultVTable())
+inline bool isInt(const Value& v, const VTable* vt)
 {
     return vt->isInt(v.node);
 }
 
-inline bool isInt(const ConstValue& v, const VTable* vt = defaultVTable())
+inline bool isInt(const ConstValue& v, const VTable* vt)
 {
     return vt->isInt(v.node);
 }
 
-inline bool isDouble(const Value& v, const VTable* vt = defaultVTable())
+inline bool isDouble(const Value& v, const VTable* vt)
 {
     return vt->isDouble(v.node);
 }
 
-inline bool isDouble(const ConstValue& v, const VTable* vt = defaultVTable())
+inline bool isDouble(const ConstValue& v, const VTable* vt)
 {
     return vt->isDouble(v.node);
 }
 
-inline Value member(Value v, const std::string& key, const VTable* vt = defaultVTable())
+inline Value member(Value v, const std::string& key, const VTable* vt)
 {
     return Value{vt->indexKey(v.node, key)};
 }
 
-inline ConstValue memberConst(
-    const Value& v, const std::string& key, const VTable* vt = defaultVTable())
+inline ConstValue memberConst(const Value& v, const std::string& key, const VTable* vt)
 {
     return ConstValue{vt->indexKeyConst(v.node, key)};
 }
 
-inline ConstValue memberConst(
-    ConstValue v, const std::string& key, const VTable* vt = defaultVTable())
+inline ConstValue memberConst(ConstValue v, const std::string& key, const VTable* vt)
 {
     return ConstValue{vt->indexKeyConst(v.node, key)};
 }
 
-inline ConstValue member(ConstValue v, const std::string& key, const VTable* vt = defaultVTable())
+inline ConstValue member(ConstValue v, const std::string& key, const VTable* vt)
 {
     return ConstValue{vt->indexKeyConst(v.node, key)};
 }
 
-inline Value element(Value v, ArrayIndex idx, const VTable* vt = defaultVTable())
+inline Value element(Value v, ArrayIndex idx, const VTable* vt)
 {
     return Value{vt->indexIdx(v.node, idx)};
 }
 
-inline ConstValue elementConst(const Value& v, ArrayIndex idx, const VTable* vt = defaultVTable())
+inline ConstValue elementConst(const Value& v, ArrayIndex idx, const VTable* vt)
 {
     return ConstValue{vt->indexIdxConst(v.node, idx)};
 }
 
-inline ConstValue elementConst(ConstValue v, ArrayIndex idx, const VTable* vt = defaultVTable())
+inline ConstValue elementConst(ConstValue v, ArrayIndex idx, const VTable* vt)
 {
     return ConstValue{vt->indexIdxConst(v.node, idx)};
 }
 
-inline ConstValue element(ConstValue v, ArrayIndex idx, const VTable* vt = defaultVTable())
+inline ConstValue element(ConstValue v, ArrayIndex idx, const VTable* vt)
 {
     return ConstValue{vt->indexIdxConst(v.node, idx)};
 }
 
-inline void append(Value arr, const Value& v, const VTable* vt = defaultVTable())
+inline void append(Value arr, const Value& v, const VTable* vt)
 {
     vt->append(arr.node, v.node);
 }
 
-inline void set(
-    Value obj, const std::string& key, const Value& v, const VTable* vt = defaultVTable())
+inline void set(Value obj, const std::string& key, const Value& v, const VTable* vt)
 {
     vt->set(obj.node, key, v.node);
 }
 
-inline Value emplaceMember(Value obj, const std::string& key, const VTable* vt = defaultVTable())
+inline Value emplaceMember(Value obj, const std::string& key, const VTable* vt)
 {
     return Value{vt->emplaceMember(obj.node, key)};
 }
 
-inline Value emplaceElement(Value arr, const VTable* vt = defaultVTable())
+inline Value emplaceElement(Value arr, const VTable* vt)
 {
     return Value{vt->emplaceElement(arr.node)};
 }
 
-inline void setObject(Value v, const VTable* vt = defaultVTable())
+inline void setObject(Value v, const VTable* vt)
 {
     vt->setObject(v.node);
 }
 
-inline void setArray(Value v, const VTable* vt = defaultVTable())
+inline void setArray(Value v, const VTable* vt)
 {
     vt->setArray(v.node);
 }
 
-inline bool has(const Value& v, const std::string& key, const VTable* vt = defaultVTable())
+inline bool has(const Value& v, const std::string& key, const VTable* vt)
 {
     return vt->has(v.node, key);
 }
 
-inline bool has(const ConstValue& v, const std::string& key, const VTable* vt = defaultVTable())
+inline bool has(const ConstValue& v, const std::string& key, const VTable* vt)
 {
     return vt->has(v.node, key);
 }
 
-inline bool isMember(const Value& v, const std::string& key, const VTable* vt = defaultVTable())
+inline bool isMember(const Value& v, const std::string& key, const VTable* vt)
 {
     return has(v, key, vt);
 }
 
-inline bool isMember(
-    const ConstValue& v, const std::string& key, const VTable* vt = defaultVTable())
+inline bool isMember(const ConstValue& v, const std::string& key, const VTable* vt)
 {
     return has(v, key, vt);
 }
 
-inline std::vector<std::string> memberNames(const Value& v, const VTable* vt = defaultVTable())
+inline std::vector<std::string> memberNames(const Value& v, const VTable* vt)
 {
     return vt->memberNames(v.node);
 }
 
-inline std::vector<std::string> memberNames(const ConstValue& v, const VTable* vt = defaultVTable())
+inline std::vector<std::string> memberNames(const ConstValue& v, const VTable* vt)
 {
     return vt->memberNames(v.node);
 }
 
-inline ArrayIndex size(const Value& v, const VTable* vt = defaultVTable())
+inline ArrayIndex size(const Value& v, const VTable* vt)
 {
     return vt->size(v.node);
 }
 
-inline ArrayIndex size(const ConstValue& v, const VTable* vt = defaultVTable())
+inline ArrayIndex size(const ConstValue& v, const VTable* vt)
 {
     return vt->size(v.node);
 }
 
-inline std::string asString(const Value& v, const VTable* vt = defaultVTable())
+inline std::string asString(const Value& v, const VTable* vt)
 {
     return vt->asString(v.node);
 }
 
-inline std::string asString(const ConstValue& v, const VTable* vt = defaultVTable())
+inline std::string asString(const ConstValue& v, const VTable* vt)
 {
     return vt->asString(v.node);
 }
 
-inline int asInt(const Value& v, const VTable* vt = defaultVTable())
+inline int asInt(const Value& v, const VTable* vt)
 {
     return vt->asInt(v.node);
 }
 
-inline int asInt(const ConstValue& v, const VTable* vt = defaultVTable())
+inline int asInt(const ConstValue& v, const VTable* vt)
 {
     return vt->asInt(v.node);
 }
 
-inline double asDouble(const Value& v, const VTable* vt = defaultVTable())
+inline double asDouble(const Value& v, const VTable* vt)
 {
     return vt->asDouble(v.node);
 }
 
-inline double asDouble(const ConstValue& v, const VTable* vt = defaultVTable())
+inline double asDouble(const ConstValue& v, const VTable* vt)
 {
     return vt->asDouble(v.node);
 }
 
-inline bool asBool(const Value& v, const VTable* vt = defaultVTable())
+inline bool asBool(const Value& v, const VTable* vt)
 {
     return vt->asBool(v.node);
 }
 
-inline bool asBool(const ConstValue& v, const VTable* vt = defaultVTable())
+inline bool asBool(const ConstValue& v, const VTable* vt)
 {
     return vt->asBool(v.node);
 }
-inline void assignString(Value v, const std::string& s, const VTable* vt = defaultVTable())
+inline void assignString(Value v, const std::string& s, const VTable* vt)
 {
     vt->assignString(v.node, s);
 }
 
-inline void assignBool(Value v, bool b, const VTable* vt = defaultVTable())
+inline void assignBool(Value v, bool b, const VTable* vt)
 {
     vt->assignBool(v.node, b);
 }
 
-inline void assignInt(Value v, int i, const VTable* vt = defaultVTable())
+inline void assignInt(Value v, int i, const VTable* vt)
 {
     vt->assignInt(v.node, i);
 }
 
-inline void assignDouble(Value v, double d, const VTable* vt = defaultVTable())
+inline void assignDouble(Value v, double d, const VTable* vt)
 {
     vt->assignDouble(v.node, d);
 }
@@ -1393,7 +1389,7 @@ public:
             }
         }
         for (const auto& n : nested_) {
-            if (!backend::has(in, n.name)) {
+            if (!backend::has(in, n.name, vt)) {
                 continue;
             }
             const auto nestedNode = backend::memberConst(in, n.name, vt);
@@ -1402,7 +1398,7 @@ public:
             }
         }
         for (const auto& n : nestedArrays_) {
-            if (!backend::has(in, n.name)) {
+            if (!backend::has(in, n.name, vt)) {
                 continue;
             }
             const auto nestedNode = backend::memberConst(in, n.name, vt);
