@@ -41,7 +41,8 @@ TEST_CASE("object merge encodes and decodes at top level")
     CHECK(aison::backend::asInt(aison::backend::member(encodedValue, "z")) == 3);
 
     Foo roundtrip{};
-    auto decoded = vs->decodeResult(encodedValue, roundtrip, aison::backend::defaultVTable());
+    auto decoded = vs->decodeResult(
+        aison::backend::view(encodedValue), roundtrip, aison::backend::defaultVTable());
     CHECK(decoded);
     CHECK(roundtrip.z == 3);
     CHECK(roundtrip.bar.x == 1);
@@ -126,7 +127,8 @@ TEST_CASE("array merges compose positional slots")
     CHECK(aison::backend::asInt(aison::backend::element(encodedValue, 2)) == 3);
 
     Foo roundtrip{};
-    auto decoded = vs->decodeResult(encodedValue, roundtrip, aison::backend::defaultVTable());
+    auto decoded = vs->decodeResult(
+        aison::backend::view(encodedValue), roundtrip, aison::backend::defaultVTable());
     CHECK(decoded);
     CHECK(roundtrip.bar.x == 1);
     CHECK(roundtrip.bar.y == 2);
@@ -182,7 +184,7 @@ TEST_CASE("unknown enum values report decode errors")
     auto member = aison::backend::emplaceMember(node, "c");
     aison::backend::assignString(member, "green");
 
-    auto result = vs->decodeResult(node, h, aison::backend::defaultVTable());
+    auto result = vs->decodeResult(aison::backend::view(node), h, aison::backend::defaultVTable());
     CHECK_FALSE(result);
     CHECK_FALSE(result.errors.empty());
     CHECK(!result.errors[0].empty());
@@ -236,7 +238,8 @@ TEST_CASE("enum-based conditional mapping encodes/decodes branches")
     CHECK_FALSE(aison::backend::isMember(encValue, "s"));
 
     Foo round{};
-    auto dec = vs->decodeResult(encValue, round, aison::backend::defaultVTable());
+    auto dec =
+        vs->decodeResult(aison::backend::view(encValue), round, aison::backend::defaultVTable());
     CHECK(dec);
     CHECK(round.kind == Kind::kInt);
     CHECK(round.i == 7);
@@ -264,7 +267,8 @@ TEST_CASE("enum conditional rejects unknown branch at decode")
     aison::backend::assignInt(aison::backend::emplaceMember(node, "i"), 3);
 
     Foo out{};
-    auto res = vs->decodeResult(node, out, aison::backend::defaultVTable(), "foo");
+    auto res = vs->decodeResult(
+        aison::backend::view(node), out, aison::backend::defaultVTable(), "foo");
     CHECK_FALSE(res);
     CHECK_FALSE(res.errors.empty());
 }
@@ -326,7 +330,8 @@ TEST_CASE("array enum conditional encodes and decodes branches")
     CHECK(aison::backend::asInt(aison::backend::element(encValue, 1)) == 11);
 
     Foo round{};
-    auto dec = vs->decodeResult(encValue, round, aison::backend::defaultVTable());
+    auto dec =
+        vs->decodeResult(aison::backend::view(encValue), round, aison::backend::defaultVTable());
     CHECK(dec);
     CHECK(round.kind == Kind::kA);
     CHECK(round.a == 11);
