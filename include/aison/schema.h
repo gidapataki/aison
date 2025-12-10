@@ -21,8 +21,6 @@ namespace backend {
 using ArrayIndex = std::size_t;
 
 struct VTable {
-    std::shared_ptr<void> (*makeObject)();
-    std::shared_ptr<void> (*makeArray)();
     void* (*emplaceMember)(void* parent, const std::string& key);
     void* (*emplaceElement)(void* parent);
     void (*setObject)(void* node);
@@ -68,28 +66,6 @@ struct ConstValue {
 };
 
 const VTable* defaultVTable();
-
-inline Value wrap(void* node)
-{
-    return Value{node};
-}
-
-inline ConstValue view(const Value& v)
-{
-    return ConstValue{v.node};
-}
-
-inline Value makeObject(std::shared_ptr<void>& storage, const VTable* vt = defaultVTable())
-{
-    storage = vt->makeObject();
-    return Value{storage.get()};
-}
-
-inline Value makeArray(std::shared_ptr<void>& storage, const VTable* vt = defaultVTable())
-{
-    storage = vt->makeArray();
-    return Value{storage.get()};
-}
 
 inline bool isObject(const Value& v, const VTable* vt = defaultVTable())
 {
@@ -346,8 +322,6 @@ inline const VTable* jsoncppVTable()
 {
     static const VTable vt = [] {
         VTable v{};
-        v.makeObject = []() { return makeJsonValue(Json::Value(Json::objectValue)); };
-        v.makeArray = []() { return makeJsonValue(Json::Value(Json::arrayValue)); };
         v.emplaceMember = [](void* parent, const std::string& key) -> void* {
             auto* obj = static_cast<Json::Value*>(parent);
             return &(*obj)[key];

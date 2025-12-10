@@ -104,8 +104,6 @@ int main()
         return 1;
     }
 
-    // std::shared_ptr<void> rootStorage;
-    // auto root = aison::backend::makeObject(rootStorage);
     Json::Value root;
     auto res = vs->encodeResult(payload, {&root}, aison::backend::defaultVTable());
     if (!res) {
