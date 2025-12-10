@@ -1,7 +1,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include "doctest/doctest.h"
-
+#include "aison/backends/jsoncpp.h"
 #include "aison/schema.h"
+#include "doctest/doctest.h"
 
 struct TestSchema : aison::SchemaBase<TestSchema> {};
 
@@ -33,15 +33,14 @@ TEST_CASE("object merge encodes and decodes at top level")
     f.bar = Bar{1, 2};
 
     Json::Value encodedValue(Json::objectValue);
-    auto encoded = vs->encodeResult(f, {&encodedValue}, aison::backend::defaultVTable());
+    auto encoded = vs->encodeResult(f, {&encodedValue}, aison::jsoncpp::createBackend());
     REQUIRE(encoded);
     CHECK(encodedValue["x"].asInt() == 1);
     CHECK(encodedValue["y"].asInt() == 2);
     CHECK(encodedValue["z"].asInt() == 3);
 
     Foo roundtrip{};
-    auto decoded =
-        vs->decodeResult({&encodedValue}, roundtrip, aison::backend::defaultVTable());
+    auto decoded = vs->decodeResult({&encodedValue}, roundtrip, aison::jsoncpp::createBackend());
     CHECK(decoded);
     CHECK(roundtrip.z == 3);
     CHECK(roundtrip.bar.x == 1);
@@ -79,7 +78,7 @@ TEST_CASE("object validation catches duplicate keys and flatten conflicts")
         inner.add("x", &Inner::x);
 
         auto& outer = schema.object<Outer>("Outer");
-        outer.add("in", &Outer::in);  // flatten Inner via adapter
+        outer.add("in", &Outer::in);                                // flatten Inner via adapter
         outer.subObject("nested").add("x", &Outer::in, &Inner::x);  // nested mapping conflicts
 
         auto vs = schema.validate();
@@ -116,7 +115,7 @@ TEST_CASE("array merges compose positional slots")
     f.bar = Bar{1, 2};
 
     Json::Value encodedValue(Json::arrayValue);
-    auto encoded = vs->encodeResult(f, {&encodedValue}, aison::backend::defaultVTable());
+    auto encoded = vs->encodeResult(f, {&encodedValue}, aison::jsoncpp::createBackend());
     REQUIRE(encoded);
     REQUIRE(encodedValue.isArray());
     REQUIRE(encodedValue.size() == 3);
@@ -125,8 +124,7 @@ TEST_CASE("array merges compose positional slots")
     CHECK(encodedValue[2].asInt() == 3);
 
     Foo roundtrip{};
-    auto decoded =
-        vs->decodeResult({&encodedValue}, roundtrip, aison::backend::defaultVTable());
+    auto decoded = vs->decodeResult({&encodedValue}, roundtrip, aison::jsoncpp::createBackend());
     CHECK(decoded);
     CHECK(roundtrip.bar.x == 1);
     CHECK(roundtrip.bar.y == 2);
@@ -180,7 +178,7 @@ TEST_CASE("unknown enum values report decode errors")
     Json::Value node(Json::objectValue);
     node["c"] = "green";
 
-    auto result = vs->decodeResult({&node}, h, aison::backend::defaultVTable());
+    auto result = vs->decodeResult({&node}, h, aison::jsoncpp::createBackend());
     CHECK_FALSE(result);
     CHECK_FALSE(result.errors.empty());
     CHECK(!result.errors[0].empty());
@@ -226,14 +224,14 @@ TEST_CASE("enum-based conditional mapping encodes/decodes branches")
     f.kind = Kind::kInt;
     f.i = 7;
     Json::Value encValue(Json::objectValue);
-    auto enc = vs->encodeResult(f, {&encValue}, aison::backend::defaultVTable());
+    auto enc = vs->encodeResult(f, {&encValue}, aison::jsoncpp::createBackend());
     REQUIRE(enc);
     CHECK(encValue["i"].asInt() == 7);
     CHECK(encValue.isMember("kind"));
     CHECK_FALSE(encValue.isMember("s"));
 
     Foo round{};
-    auto dec = vs->decodeResult({&encValue}, round, aison::backend::defaultVTable());
+    auto dec = vs->decodeResult({&encValue}, round, aison::jsoncpp::createBackend());
     CHECK(dec);
     CHECK(round.kind == Kind::kInt);
     CHECK(round.i == 7);
@@ -260,7 +258,7 @@ TEST_CASE("enum conditional rejects unknown branch at decode")
     node["i"] = 3;
 
     Foo out{};
-    auto res = vs->decodeResult({&node}, out, aison::backend::defaultVTable(), "foo");
+    auto res = vs->decodeResult({&node}, out, aison::jsoncpp::createBackend());
     CHECK_FALSE(res);
     CHECK_FALSE(res.errors.empty());
 }
@@ -314,14 +312,14 @@ TEST_CASE("array enum conditional encodes and decodes branches")
     in.kind = Kind::kA;
     in.a = 11;
     Json::Value encValue(Json::arrayValue);
-    auto enc = vs->encodeResult(in, {&encValue}, aison::backend::defaultVTable());
+    auto enc = vs->encodeResult(in, {&encValue}, aison::jsoncpp::createBackend());
     REQUIRE(enc);
     REQUIRE(encValue.isArray());
     CHECK(encValue.size() == 2);
     CHECK(encValue[1].asInt() == 11);
 
     Foo round{};
-    auto dec = vs->decodeResult({&encValue}, round, aison::backend::defaultVTable());
+    auto dec = vs->decodeResult({&encValue}, round, aison::jsoncpp::createBackend());
     CHECK(dec);
     CHECK(round.kind == Kind::kA);
     CHECK(round.a == 11);

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <json/json.h>
+#include <aison/backend.h>
 
 #include <cstdint>
 #include <functional>
@@ -15,143 +15,6 @@
 #include <vector>
 
 namespace aison {
-
-namespace backend {
-
-using ArrayIndex = std::size_t;
-
-struct VTable {
-    void* (*emplaceMember)(void* parent, const std::string& key);
-    void* (*emplaceElement)(void* parent);
-    void (*setObject)(void* node);
-    void (*setArray)(void* node);
-
-    bool (*isObject)(const void*);
-    bool (*isArray)(const void*);
-    bool (*isString)(const void*);
-    bool (*isBool)(const void*);
-    bool (*isIntegral)(const void*);
-    bool (*isInt)(const void*);
-    bool (*isDouble)(const void*);
-
-    ArrayIndex (*size)(const void*);
-    std::vector<std::string> (*memberNames)(const void*);
-    bool (*has)(const void*, const std::string&);
-
-    void* (*indexKey)(void*, const std::string&);
-    const void* (*indexKeyConst)(const void*, const std::string&);
-    void* (*indexIdx)(void*, ArrayIndex);
-    const void* (*indexIdxConst)(const void*, ArrayIndex);
-
-    void (*append)(void*, const void*);
-    void (*set)(void*, const std::string&, const void*);
-
-    std::string (*asString)(const void*);
-    int (*asInt)(const void*);
-    double (*asDouble)(const void*);
-    bool (*asBool)(const void*);
-
-    void (*assignString)(void*, const std::string&);
-    void (*assignBool)(void*, bool);
-    void (*assignInt)(void*, int);
-    void (*assignDouble)(void*, double);
-};
-
-struct Value {
-    void* node{};
-};
-
-struct ConstValue {
-    const void* node{};
-};
-
-const VTable* defaultVTable();
-
-namespace detail {
-// JsonCpp backend implementation of VTable
-inline std::shared_ptr<void> makeJsonValue(Json::Value v)
-{
-    return std::shared_ptr<void>(
-        new Json::Value(std::move(v)), [](void* p) { delete static_cast<Json::Value*>(p); });
-}
-
-inline const VTable* jsoncppVTable()
-{
-    static const VTable vt = [] {
-        VTable v{};
-        v.emplaceMember = [](void* parent, const std::string& key) -> void* {
-            auto* obj = static_cast<Json::Value*>(parent);
-            return &(*obj)[key];
-        };
-        v.emplaceElement = [](void* parent) -> void* {
-            auto* arr = static_cast<Json::Value*>(parent);
-            arr->append(Json::Value());
-            return &((*arr)[static_cast<Json::ArrayIndex>(arr->size() - 1)]);
-        };
-        v.setObject = [](void* n) {
-            *static_cast<Json::Value*>(n) = Json::Value(Json::objectValue);
-        };
-        v.setArray = [](void* n) { *static_cast<Json::Value*>(n) = Json::Value(Json::arrayValue); };
-        v.isObject = [](const void* n) { return static_cast<const Json::Value*>(n)->isObject(); };
-        v.isArray = [](const void* n) { return static_cast<const Json::Value*>(n)->isArray(); };
-        v.isString = [](const void* n) { return static_cast<const Json::Value*>(n)->isString(); };
-        v.isBool = [](const void* n) { return static_cast<const Json::Value*>(n)->isBool(); };
-        v.isIntegral = [](const void* n) {
-            return static_cast<const Json::Value*>(n)->isIntegral();
-        };
-        v.isInt = [](const void* n) { return static_cast<const Json::Value*>(n)->isInt(); };
-        v.isDouble = [](const void* n) { return static_cast<const Json::Value*>(n)->isDouble(); };
-        v.size = [](const void* n) {
-            return static_cast<ArrayIndex>(static_cast<const Json::Value*>(n)->size());
-        };
-        v.memberNames = [](const void* n) {
-            return static_cast<const Json::Value*>(n)->getMemberNames();
-        };
-        v.has = [](const void* n, const std::string& key) {
-            return static_cast<const Json::Value*>(n)->isMember(key);
-        };
-        v.indexKey = [](void* n, const std::string& key) -> void* {
-            return &(*static_cast<Json::Value*>(n))[key];
-        };
-        v.indexKeyConst = [](const void* n, const std::string& key) -> const void* {
-            return &(*static_cast<const Json::Value*>(n))[key];
-        };
-        v.indexIdx = [](void* n, ArrayIndex idx) -> void* {
-            return &(*static_cast<Json::Value*>(n))[static_cast<Json::ArrayIndex>(idx)];
-        };
-        v.indexIdxConst = [](const void* n, ArrayIndex idx) -> const void* {
-            return &(*static_cast<const Json::Value*>(n))[static_cast<Json::ArrayIndex>(idx)];
-        };
-        v.append = [](void* n, const void* vptr) {
-            static_cast<Json::Value*>(n)->append(*static_cast<const Json::Value*>(vptr));
-        };
-        v.set = [](void* n, const std::string& key, const void* vptr) {
-            (*static_cast<Json::Value*>(n))[key] = *static_cast<const Json::Value*>(vptr);
-        };
-        v.asString = [](const void* n) { return static_cast<const Json::Value*>(n)->asString(); };
-        v.asInt = [](const void* n) { return static_cast<const Json::Value*>(n)->asInt(); };
-        v.asDouble = [](const void* n) { return static_cast<const Json::Value*>(n)->asDouble(); };
-        v.asBool = [](const void* n) { return static_cast<const Json::Value*>(n)->asBool(); };
-        v.assignString = [](void* n, const std::string& vstr) {
-            *static_cast<Json::Value*>(n) = vstr;
-        };
-        v.assignBool = [](void* n, bool vb) { *static_cast<Json::Value*>(n) = vb; };
-        v.assignInt = [](void* n, int vi) { *static_cast<Json::Value*>(n) = vi; };
-        v.assignDouble = [](void* n, double vd) { *static_cast<Json::Value*>(n) = vd; };
-
-        return v;
-    }();
-    return &vt;
-}
-
-}  // namespace detail
-
-inline const VTable* defaultVTable()
-{
-    return detail::jsoncppVTable();
-}
-
-}  // namespace backend
 
 using TypeId = std::uintptr_t;
 
@@ -835,7 +698,7 @@ struct VectorAdapter {
         value.clear();
         const auto count = vt->size(in.node);
         value.reserve(count);
-        for (backend::ArrayIndex idx = 0; idx < count; ++idx) {
+        for (std::size_t idx = 0; idx < count; ++idx) {
             const auto entry = backend::ConstValue{vt->indexIdxConst(in.node, idx)};
             T element{};
             std::string elementCtx = ctx + "[" + std::to_string(idx) + "]";
@@ -1582,7 +1445,7 @@ public:
         m.encode = [member](
                        const backend::VTable* vt, const T& value, Derived& schema,
                        backend::Value out, std::vector<std::string>& errors, const std::string& ctx,
-                       backend::ArrayIndex& pos) {
+                       std::size_t& pos) {
             auto* def = schema.template findArrayDef<MergeType>();
             if (!def) {
                 errors.push_back(ctx + ": no array mapping registered for merged type");
@@ -1592,9 +1455,9 @@ public:
                 vt, detail::memberAccess(value, member), schema, out, errors, ctx, pos);
         };
         m.decode = [member](
-                       const backend::VTable* vt, backend::ConstValue in, backend::ArrayIndex start,
+                       const backend::VTable* vt, backend::ConstValue in, std::size_t start,
                        T& value, Derived& schema, std::vector<std::string>& errors,
-                       const std::string& ctx) -> backend::ArrayIndex {
+                       const std::string& ctx) -> std::size_t {
             auto* def = schema.template findArrayDef<MergeType>();
             if (!def) {
                 errors.push_back(ctx + ": no array mapping registered for merged type");
@@ -1641,7 +1504,7 @@ public:
             }
             def->validateInto(tracker, errors, schema, ctx);
         };
-        m.slotCount = [](Derived& schema) -> backend::ArrayIndex {
+        m.slotCount = [](Derived& schema) -> std::size_t {
             auto* def = schema.template findArrayDef<MergeType>();
             if (!def) {
                 return 0;
@@ -1659,9 +1522,9 @@ public:
         return *this;
     }
 
-    backend::ArrayIndex baseSlotCount(Derived& schema) const
+    std::size_t baseSlotCount(Derived& schema) const
     {
-        backend::ArrayIndex total = 0;
+        std::size_t total = 0;
         for (const auto& item : items_) {
             switch (item.kind) {
                 case ItemKind::Element:
@@ -1679,11 +1542,11 @@ public:
         return total;
     }
 
-    backend::ArrayIndex slotCount(Derived& schema) const
+    std::size_t slotCount(Derived& schema) const
     {
-        backend::ArrayIndex total = baseSlotCount(schema);
+        std::size_t total = baseSlotCount(schema);
         if (condition_) {
-            backend::ArrayIndex maxBranch = 0;
+            std::size_t maxBranch = 0;
             for (const auto& br : condition_->branches) {
                 maxBranch = std::max(maxBranch, br.def.slotCount(schema));
             }
@@ -1701,7 +1564,7 @@ public:
         const std::string& ctx) const
     {
         vt->setArray(out.node);
-        backend::ArrayIndex pos = 0;
+        std::size_t pos = 0;
         encodeAppend(vt, value, schema, out, errors, ctx, pos);
     }
 
@@ -1712,7 +1575,7 @@ public:
         backend::Value out,
         std::vector<std::string>& errors,
         const std::string& ctx,
-        backend::ArrayIndex& pos) const
+        std::size_t& pos) const
     {
         for (const auto& item : items_) {
             switch (item.kind) {
@@ -1775,7 +1638,7 @@ public:
     bool decodeRange(
         const backend::VTable* vt,
         backend::ConstValue in,
-        backend::ArrayIndex start,
+        std::size_t start,
         T& value,
         Derived& schema,
         std::vector<std::string>& errors,
@@ -1790,7 +1653,7 @@ public:
             errors.push_back(ctx + ": array too small");
             return false;
         }
-        backend::ArrayIndex pos = start;
+        std::size_t pos = start;
         for (const auto& item : items_) {
             switch (item.kind) {
                 case ItemKind::Element: {
@@ -1876,7 +1739,7 @@ public:
         const std::string& ctx) const
     {
         bool conditionalSeen = hasCondition();
-        backend::ArrayIndex position = 0;
+        std::size_t position = 0;
         for (const auto& item : items_) {
             switch (item.kind) {
                 case ItemKind::Element: {
@@ -1956,12 +1819,12 @@ public:
                 errors.push_back(ctx + ": conditional discriminator is not mapped in this array");
             }
             auto baseTracker = tracker;
-            backend::ArrayIndex branchSlots = 0;
+            std::size_t branchSlots = 0;
             for (const auto& br : condition_->branches) {
                 auto branchTracker = baseTracker;
                 const std::string branchCtx = ctx + "[branch:" + br.label + "]";
                 br.def.validateInto(branchTracker, errors, schema, branchCtx);
-                branchSlots = std::max<backend::ArrayIndex>(branchSlots, br.def.slotCount(schema));
+                branchSlots = std::max<std::size_t>(branchSlots, br.def.slotCount(schema));
             }
             position += branchSlots;
         }
@@ -2029,12 +1892,12 @@ private:
             backend::Value,
             std::vector<std::string>&,
             const std::string&,
-            backend::ArrayIndex&)>
+            std::size_t&)>
             encode;
-        std::function<backend::ArrayIndex(
+        std::function<std::size_t(
             const backend::VTable*,
             backend::ConstValue,
-            backend::ArrayIndex,
+            std::size_t,
             T&,
             Derived&,
             std::vector<std::string>&,
@@ -2043,7 +1906,7 @@ private:
         std::function<void(
             detail::MappingTracker&, std::vector<std::string>&, Derived&, const std::string&)>
             validate;
-        std::function<backend::ArrayIndex(Derived&)> slotCount;
+        std::function<std::size_t(Derived&)> slotCount;
         std::function<bool(Derived&)> hasCondition;
     };
     std::vector<Merge> merges_;
@@ -2264,20 +2127,18 @@ public:
     }
 
     template<typename T>
-    Result encodeResult(const T& value, backend::Value out, const backend::VTable* vt)
+    Result encodeResult(const T& value, backend::Value out, const backend::VTable& vt)
     {
         Result result;
-        encodeInto<T>(vt, value, out, result.errors, contextName<T>());
+        encodeInto<T>(&vt, value, out, result.errors, contextName<T>());
         return result;
     }
 
     template<typename T>
-    Result decodeResult(
-        backend::ConstValue in, T& value, const backend::VTable* vt, const std::string& ctx = {})
+    Result decodeResult(backend::ConstValue in, T& value, const backend::VTable& vt)
     {
         Result result;
-        const std::string& effective = ctx.empty() ? contextName<T>() : ctx;
-        if (!decodeInto<T>(vt, in, value, result.errors, effective)) {
+        if (!decodeInto<T>(&vt, in, value, result.errors, contextName<T>())) {
             if (result.errors.empty()) {
                 result.errors.push_back("decode failed");
             }

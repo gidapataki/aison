@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 
+#include "aison/backends/jsoncpp.h"
 #include "aison/schema.h"
 
 enum class Mode {
@@ -105,7 +106,7 @@ int main()
     }
 
     Json::Value root;
-    auto res = vs->encodeResult(payload, {&root}, aison::backend::defaultVTable());
+    auto res = vs->encodeResult(payload, {&root}, aison::jsoncpp::createBackend());
     if (!res) {
         for (auto& err : res.errors) {
             std::cerr << err << "\n";
