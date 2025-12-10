@@ -1,26 +1,69 @@
-#include "aison/schema.h"
-#include "aison/backends/jsoncpp.h"
 #include <json/json.h>
+
+#include "aison/backends/jsoncpp.h"
+#include "aison/schema.h"
 
 struct HeavySchema : aison::SchemaBase<HeavySchema> {};
 
 // Diverse helper types to stress template instantiations.
-struct A { int v{}; };
-struct B { double v{}; };
-struct C { bool v{}; };
-struct D { std::string v; };
-struct Leaf { int a{}; double b{}; bool c{}; std::string d; };
-struct Nested { int id{}; Leaf leaf{}; std::vector<int> nums; };
-struct E { Leaf v{}; };
-struct F { Nested v{}; };
-struct G { std::vector<int> v; };
-struct H { std::vector<Leaf> v; };
-struct I { std::vector<Nested> v; };
-struct J { std::vector<std::string> v; };
+struct A {
+    int v{};
+};
+struct B {
+    double v{};
+};
+struct C {
+    bool v{};
+};
+struct D {
+    std::string v;
+};
+struct Leaf {
+    int a{};
+    double b{};
+    bool c{};
+    std::string d;
+};
+struct Nested {
+    int id{};
+    Leaf leaf{};
+    std::vector<int> nums;
+};
+struct E {
+    Leaf v{};
+};
+struct F {
+    Nested v{};
+};
+struct G {
+    std::vector<int> v;
+};
+struct H {
+    std::vector<Leaf> v;
+};
+struct I {
+    std::vector<Nested> v;
+};
+struct J {
+    std::vector<std::string> v;
+};
 
 struct Big {
-    A a{}; B b{}; C c{}; D d{}; E e{}; F f{}; G g{}; H h{}; I i{}; J j{};
-    Nested n0{}; Nested n1{}; Nested n2{}; Nested n3{}; Nested n4{};
+    A a{};
+    B b{};
+    C c{};
+    D d{};
+    E e{};
+    F f{};
+    G g{};
+    H h{};
+    I i{};
+    J j{};
+    Nested n0{};
+    Nested n1{};
+    Nested n2{};
+    Nested n3{};
+    Nested n4{};
     std::vector<Nested> list;
 };
 
