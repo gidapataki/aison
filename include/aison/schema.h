@@ -25,6 +25,18 @@ inline TypeId getTypeId()
 template<typename T>
 struct TypeTag {};
 
+namespace detail {
+template<typename Derived, typename T, typename = void>
+struct HasInstallAdapter : std::false_type {};
+
+template<typename Derived, typename T>
+struct HasInstallAdapter<
+    Derived,
+    T,
+    std::void_t<decltype(std::declval<Derived&>().installAdapterFor(TypeTag<T>{}))>>
+    : std::true_type {};
+}  // namespace detail
+
 template<typename T, typename Derived>
 class ObjectDef;
 
@@ -2128,7 +2140,12 @@ public:
     {
         const auto id = getTypeId<T>();
         if (adapters_.find(id) == adapters_.end()) {
-            detail::AdapterResolver<Derived, T>::install(self());
+            if constexpr (detail::HasInstallAdapter<Derived, T>::value) {
+                self().installAdapterFor(TypeTag<T>{});
+            }
+            if (adapters_.find(id) == adapters_.end()) {
+                detail::AdapterResolver<Derived, T>::install(self());
+            }
         }
         auto it = adapters_.find(id);
         if (it == adapters_.end()) {
@@ -2150,7 +2167,13 @@ public:
         const auto id = getTypeId<T>();
         auto it = adapters_.find(id);
         if (it == adapters_.end()) {
-            detail::AdapterResolver<Derived, T>::install(self());
+            if constexpr (detail::HasInstallAdapter<Derived, T>::value) {
+                self().installAdapterFor(TypeTag<T>{});
+            }
+            it = adapters_.find(id);
+            if (it == adapters_.end()) {
+                detail::AdapterResolver<Derived, T>::install(self());
+            }
             it = adapters_.find(id);
         }
         if (it == adapters_.end()) {

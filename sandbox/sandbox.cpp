@@ -1,4 +1,5 @@
 #include <iostream>
+#include <list>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,7 @@ struct Data {
     Mode m = {};
     Time t = {};
     std::vector<int> v{};
+    std::list<int> lst{};
 
     struct Bar {
         int x = 0;
@@ -42,7 +44,61 @@ struct Data {
 };
 
 // Schema is the user-owned aggregator for adapters and type definitions.
-struct MySchema : aison::SchemaBase<MySchema> {};
+template<typename T, typename Derived>
+struct ListAdapter {
+    void encode(
+        const aison::backend::Functions* vt,
+        const std::list<T>& value,
+        aison::backend::Value out,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
+    {
+        vt->setArray(out.node);
+        std::size_t idx = 0;
+        for (const auto& element : value) {
+            auto child = aison::backend::Value{vt->emplaceElement(out.node)};
+            std::string elementCtx = ctx + "[" + std::to_string(idx) + "]";
+            schema.template encodeInto<T>(vt, element, child, errors, elementCtx);
+            ++idx;
+        }
+    }
+
+    bool decode(
+        const aison::backend::Functions* vt,
+        aison::backend::ConstValue in,
+        std::list<T>& value,
+        Derived& schema,
+        std::vector<std::string>& errors,
+        const std::string& ctx) const
+    {
+        if (!vt->isArray(in.node)) {
+            errors.push_back(ctx + ": expected array");
+            return false;
+        }
+
+        value.clear();
+        const auto count = vt->size(in.node);
+        for (std::size_t idx = 0; idx < count; ++idx) {
+            const auto entry = aison::backend::ConstValue{vt->indexIdxConst(in.node, idx)};
+            T element{};
+            std::string elementCtx = ctx + "[" + std::to_string(idx) + "]";
+            if (!schema.template decodeInto<T>(vt, entry, element, errors, elementCtx)) {
+                return false;
+            }
+            value.push_back(std::move(element));
+        }
+        return true;
+    }
+};
+
+struct MySchema : aison::SchemaBase<MySchema> {
+    template<typename T>
+    void installAdapterFor(aison::TypeTag<std::list<T>>)
+    {
+        this->template useAdapter<std::list<T>>(ListAdapter<T, MySchema>{});
+    }
+};
 
 int main()
 {
@@ -54,6 +110,7 @@ int main()
     data.add("m", &Data::m);
     data.add("t", &Data::t);
     data.add("v", &Data::v);
+    data.add("lst", &Data::lst);
     data.on(&Data::m).eq(Mode::kDark).add("arr", &Data::arr);
     data.on(&Data::m).eq(Mode::kLight).merge(&Data::bar);
 
@@ -90,6 +147,7 @@ int main()
     payload.i = 42;
     payload.m = Mode::kLight;
     payload.v = {2, 5};
+    payload.lst = {7, 8, 9};
     payload.bar.x = -1;
     payload.bar.y = 7;
     payload.arr.a = 1;
