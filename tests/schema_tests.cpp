@@ -32,8 +32,8 @@ TEST_CASE("object merge encodes and decodes at top level")
     f.z = 3;
     f.bar = Bar{1, 2};
 
-    auto encodedOwned = aison::backend::makeObject();
-    auto& encodedValue = encodedOwned.value;
+    std::shared_ptr<void> encodedStorage;
+    auto encodedValue = aison::backend::makeObject(encodedStorage);
     auto encoded = vs->encodeResult(f, encodedValue);
     REQUIRE(encoded);
     CHECK(aison::backend::asInt(aison::backend::member(encodedValue, "x")) == 1);
@@ -115,8 +115,8 @@ TEST_CASE("array merges compose positional slots")
     f.z = 3;
     f.bar = Bar{1, 2};
 
-    auto encodedOwned = aison::backend::makeObject();
-    auto& encodedValue = encodedOwned.value;
+    std::shared_ptr<void> encodedStorage;
+    auto encodedValue = aison::backend::makeObject(encodedStorage);
     auto encoded = vs->encodeResult(f, encodedValue);
     REQUIRE(encoded);
     REQUIRE(aison::backend::isArray(encodedValue));
@@ -177,8 +177,8 @@ TEST_CASE("unknown enum values report decode errors")
     REQUIRE(vs);
 
     Holder h{};
-    auto nodeOwned = aison::backend::makeObject();
-    auto& node = nodeOwned.value;
+    std::shared_ptr<void> nodeStorage;
+    auto node = aison::backend::makeObject(nodeStorage);
     auto member = aison::backend::emplaceMember(node, "c");
     aison::backend::assignString(member, "green");
 
@@ -227,8 +227,8 @@ TEST_CASE("enum-based conditional mapping encodes/decodes branches")
     Foo f{};
     f.kind = Kind::kInt;
     f.i = 7;
-    auto encOwned = aison::backend::makeObject();
-    auto& encValue = encOwned.value;
+    std::shared_ptr<void> encStorage;
+    auto encValue = aison::backend::makeObject(encStorage);
     auto enc = vs->encodeResult(f, encValue);
     REQUIRE(enc);
     CHECK(aison::backend::asInt(aison::backend::member(encValue, "i")) == 7);
@@ -258,8 +258,8 @@ TEST_CASE("enum conditional rejects unknown branch at decode")
     auto vs = schema.validate();
     REQUIRE(vs);
 
-    auto nodeOwned = aison::backend::makeObject();
-    auto& node = nodeOwned.value;
+    std::shared_ptr<void> nodeStorage;
+    auto node = aison::backend::makeObject(nodeStorage);
     aison::backend::assignInt(aison::backend::emplaceMember(node, "kind"), static_cast<int>(Kind::kStr));  // unmapped branch
     aison::backend::assignInt(aison::backend::emplaceMember(node, "i"), 3);
 
@@ -317,8 +317,8 @@ TEST_CASE("array enum conditional encodes and decodes branches")
     Foo in{};
     in.kind = Kind::kA;
     in.a = 11;
-    auto encOwned = aison::backend::makeObject();
-    auto& encValue = encOwned.value;
+    std::shared_ptr<void> encStorage;
+    auto encValue = aison::backend::makeObject(encStorage);
     auto enc = vs->encodeResult(in, encValue);
     REQUIRE(enc);
     REQUIRE(aison::backend::isArray(encValue));

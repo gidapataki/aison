@@ -104,8 +104,8 @@ int main()
         return 1;
     }
 
-    auto rootOwned = aison::backend::makeObject();
-    auto& root = rootOwned.value;
+    std::shared_ptr<void> rootStorage;
+    auto root = aison::backend::makeObject(rootStorage);
     auto res = vs->encodeResult(payload, root);
     if (!res) {
         for (auto& err : res.errors) {

@@ -65,27 +65,20 @@ struct Value {
     void* node{};
 };
 
-struct OwnedValue {
-    Value value;
-    std::shared_ptr<void> storage;
-};
-
 const VTable* defaultVTable();
 
-inline OwnedValue makeObject(const VTable* vt = defaultVTable())
+inline Value wrap(void* node) { return Value{node}; }
+
+inline Value makeObject(std::shared_ptr<void>& storage, const VTable* vt = defaultVTable())
 {
-    OwnedValue out;
-    out.storage = vt->makeObject();
-    out.value.node = out.storage.get();
-    return out;
+    storage = vt->makeObject();
+    return Value{storage.get()};
 }
 
-inline OwnedValue makeArray(const VTable* vt = defaultVTable())
+inline Value makeArray(std::shared_ptr<void>& storage, const VTable* vt = defaultVTable())
 {
-    OwnedValue out;
-    out.storage = vt->makeArray();
-    out.value.node = out.storage.get();
-    return out;
+    storage = vt->makeArray();
+    return Value{storage.get()};
 }
 
 inline bool isObject(const Value& v, const VTable* vt = defaultVTable())
