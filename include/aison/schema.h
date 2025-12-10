@@ -127,6 +127,8 @@ public:
         return Value(vt_, storage_, vt_->emplaceMember(node_, key));
     }
     Value emplaceElement() { return Value(vt_, storage_, vt_->emplaceElement(node_)); }
+    void setObject() { vt_->setObject(node_); }
+    void setArray() { vt_->setArray(node_); }
 
     bool has(const std::string& key) const { return vt_->has(node_, key); }
     bool isMember(const std::string& key) const { return vt_->has(node_, key); }
@@ -946,12 +948,11 @@ struct VectorAdapter {
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        out = backend::Value::array();
+        out.setArray();
         for (std::size_t idx = 0; idx < value.size(); ++idx) {
-            backend::Value encoded;
+            auto child = out.emplaceElement();
             std::string elementCtx = ctx + "[" + std::to_string(idx) + "]";
-            schema.template encodeInto<T>(value[idx], encoded, errors, elementCtx);
-            out.append(std::move(encoded));
+            schema.template encodeInto<T>(value[idx], child, errors, elementCtx);
         }
     }
 
@@ -1233,7 +1234,7 @@ public:
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        out = backend::Value::object();
+        out.setObject();
         for (const auto& f : fields_) {
             auto child = out.emplaceMember(f.name);
             const std::string fieldCtx = ctx.empty() ? f.name : ctx + "." + f.name;
@@ -1826,32 +1827,40 @@ public:
         std::vector<std::string>& errors,
         const std::string& ctx) const
     {
-        out = backend::Value::array();
+        out.setArray();
         backend::ArrayIndex pos = 0;
+        encodeAppend(value, schema, out, errors, ctx, pos);
+    }
+
+    void encodeAppend(
+        const T& value,
+        Derived& schema,
+        backend::Value& out,
+        std::vector<std::string>& errors,
+        const std::string& ctx,
+        backend::ArrayIndex& pos) const
+    {
         for (const auto& item : items_) {
             switch (item.kind) {
                 case ItemKind::Element: {
-                    backend::Value encoded;
+                    auto encoded = out.emplaceElement();
                     const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
                     elements_[item.index].encode(value, schema, encoded, errors, elementCtx);
-                    out.append(std::move(encoded));
                     ++pos;
                     break;
                 }
                 case ItemKind::Object: {
+                    auto encoded = out.emplaceElement();
                     const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
-                    backend::Value encoded;
                     objectElements_[item.index].encodeInto(
                         value, schema, encoded, errors, elementCtx);
-                    out.append(encoded);
                     ++pos;
                     break;
                 }
                 case ItemKind::Array: {
-                    backend::Value encoded;
+                    auto encoded = out.emplaceElement();
                     const std::string elementCtx = ctx + "[" + std::to_string(pos) + "]";
                     arrayElements_[item.index].encode(value, schema, encoded, errors, elementCtx);
-                    out.append(std::move(encoded));
                     ++pos;
                     break;
                 }
@@ -1872,12 +1881,7 @@ public:
             if (!matched) {
                 errors.push_back(ctx + ": no conditional branch matched discriminator");
             } else {
-                backend::Value encoded;
-                matched->def.encode(value, schema, encoded, errors, ctx);
-                for (backend::ArrayIndex i = 0; i < encoded.size(); ++i) {
-                    out.append(encoded[i]);
-                    ++pos;
-                }
+                matched->def.encodeAppend(value, schema, out, errors, ctx, pos);
             }
         }
     }
