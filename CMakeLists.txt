@@ -28,7 +28,7 @@ include(CTest)
 enable_testing()
 
 add_executable(sandbox
-  sandbox/sandbox.cpp
+  sandbox/sandbox2.cpp
 )
 target_include_directories(sandbox PRIVATE include)
 target_link_libraries(sandbox PRIVATE jsoncpp_static)
