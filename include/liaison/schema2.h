@@ -3,6 +3,7 @@
 #include <string>
 #include <type_traits>
 #include <unordered_map>
+#include <vector>
 
 namespace lsn {
 
@@ -24,22 +25,38 @@ struct ObjectBase {
     {}
 
     virtual ~ObjectBase() = default;
-    virtual bool isValid() const = 0;
+    virtual bool isBound() const = 0;
+
     const std::string& getName() const { return name_; }
+    void setInvalid() { isValid_ = false; }
+    bool isValid() const { return isValid_; }
 
 protected:
     std::string name_;
+    bool isValid_ = true;
 };
+
+using ObjectStorage = std::unique_ptr<ObjectBase>;
 
 template<typename Schema, typename T>
 struct ObjectDef : ObjectBase {
-    ObjectDef() = default;
     ObjectDef(Schema& schema, const std::string& name)
         : ObjectBase(name)
         , schema_(&schema)
     {}
 
-    virtual bool isValid() const override { return schema_ != nullptr; }
+    virtual bool isBound() const override { return !std::is_same_v<T, void>; }
+
+    template<
+        typename U,
+        typename = std::enable_if_t<std::is_same_v<T, void> && !std::is_same_v<U, void>>>
+    ObjectDef<Schema, U>& bind()
+    {
+        auto* obj = new ObjectDef<Schema, U>(*schema_, getName());
+        ObjectStorage storage{obj};
+        schema_->onBind(this, std::move(storage));
+        return *obj;
+    }
 
 private:
     Schema* schema_ = nullptr;
@@ -49,13 +66,27 @@ template<typename Schema>
 struct SchemaBase {
     ObjectDef<Schema, void>& object(const std::string& name)
     {
-        if (!name.empty() && objects_.find(name) == objects_.end()) {
-            auto* obj = new ObjectDef<Schema, void>(schema(), name);
-            objects_.emplace(name, obj);
-            return *obj;
-        }
+        auto* obj = new ObjectDef<Schema, void>(schema(), name);
+        ObjectStorage storage{obj};
 
-        return getDefaultObject();
+        objects_.push_back(std::move(storage));
+        if (!name.empty() && isNameAvailable(name)) {
+            objectByName_.emplace(name, obj);
+        } else {
+            obj->setInvalid();
+        }
+        return *obj;
+    }
+
+    void onBind(ObjectBase* parent, ObjectStorage storage)
+    {
+        auto* obj = storage.get();
+        if (parent->isValid()) {
+            objectByName_[parent->getName()] = obj;
+        } else {
+            obj->setInvalid();
+        }
+        objects_.push_back(std::move(storage));
     }
 
 private:
@@ -63,18 +94,13 @@ private:
     SchemaBase() = default;
 
     Schema& schema() { return static_cast<Schema&>(*this); }
-
-    ObjectDef<Schema, void>& getDefaultObject()
+    bool isNameAvailable(const std::string& name) const
     {
-        if (!defaultObject_) {
-            defaultObject_ = std::unique_ptr<ObjectBase>(new ObjectDef<Schema, void>());
-        }
-
-        return *static_cast<ObjectDef<Schema, void>*>(defaultObject_.get());
+        return objectByName_.find(name) == objectByName_.end();
     }
 
-    std::unordered_map<std::string, std::unique_ptr<ObjectBase>> objects_;
-    std::unique_ptr<ObjectBase> defaultObject_;
+    std::unordered_map<std::string, ObjectBase*> objectByName_;
+    std::vector<ObjectStorage> objects_;
 };
 
 struct Schema : SchemaBase<Schema> {};
