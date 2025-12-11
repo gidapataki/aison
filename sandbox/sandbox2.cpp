@@ -1,4 +1,4 @@
-#include <liaison/schema2.h>
+#include <liaison/schema.h>
 
 #include <iostream>
 
@@ -8,9 +8,15 @@ enum class Mode {
 };
 
 struct Data {
-    int x = 0;
+    struct {
+        int x = 0;
+    } legacy;
     Mode m1 = {};
     Mode m2 = {};
+};
+
+struct Foo {
+    int y = 0;
 };
 
 int main()
@@ -18,6 +24,7 @@ int main()
     auto s = lsn::Schema();
     {
         auto& def = s.object("Data").bind<Data>();
+        def.key("x").asInt().bind(&Data::legacy, &decltype(Data::legacy)::x);
 
         // auto& def = s.object("Data").bind<Data>();
         // def.key("x").asNumber().bind(&Data::x);

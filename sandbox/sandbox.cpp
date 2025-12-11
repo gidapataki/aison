@@ -101,6 +101,7 @@ int main()
     data.add("t", &Data::t);
     data.add("v", &Data::v);
     data.add("lst", &Data::lst);
+    // data.add("bx", &Data::bar, &Data::Arr::cmd);
     data.on(&Data::m).eq(Mode::kDark).add("arr", &Data::arr);
     data.on(&Data::m).eq(Mode::kLight).merge(&Data::bar);
 
