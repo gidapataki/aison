@@ -16,6 +16,7 @@ enum class NodeClass {
     kObject,
     kArray,
     kString,
+    kStringEnum,
     kInt,
     kUInt,
     kDouble,
@@ -119,18 +120,39 @@ struct NodeDef : NodeBase {
 
         using Leaf = std::decay_t<decltype(memberAccess(std::declval<T&>(), members...))>;
 
+        if constexpr (C == NodeClass::kObject) {
+        } else if constexpr (C == NodeClass::kArray) {
+        } else if constexpr (C == NodeClass::kString) {
+            static_assert(std::is_same_v<Leaf, std::string>, "Expected std::string");
+        } else if constexpr (C == NodeClass::kStringEnum) {
+            static_assert(std::is_enum_v<Leaf>, "Expected enum");
+        } else if constexpr (C == NodeClass::kInt) {
+            static_assert(
+                std::is_integral_v<Leaf> && std::is_signed_v<Leaf>, "Expected signed integral");
+        } else if constexpr (C == NodeClass::kUInt) {
+            static_assert(
+                std::is_integral_v<Leaf> && std::is_unsigned_v<Leaf> && !std::is_same_v<Leaf, bool>,
+                "Expected unsigned integral");
+        } else if constexpr (C == NodeClass::kDouble) {
+            static_assert(std::is_floating_point_v<Leaf>, "Expected floating point");
+        } else if constexpr (C == NodeClass::kBool) {
+            static_assert(std::is_same_v<Leaf, bool>, "Expected bool");
+        } else {
+            static_assert(std::is_same_v<Leaf, void>, "Unknown node class");
+        }
+
         // TODO
         return *this;
     }
 
     template<NodeClass CC = C, typename = std::enable_if_t<CC == NodeClass::kVoid>>
-    auto& asObject()
+    auto& asObject(const std::string& profile)
     {
         return classify<NodeClass::kObject>();
     }
 
     template<NodeClass CC = C, typename = std::enable_if_t<CC == NodeClass::kVoid>>
-    auto& asArray()
+    auto& asArray(const std::string& profile)
     {
         return classify<NodeClass::kArray>();
     }
@@ -139,6 +161,12 @@ struct NodeDef : NodeBase {
     auto& asString()
     {
         return classify<NodeClass::kString>();
+    }
+
+    template<NodeClass CC = C, typename = std::enable_if_t<CC == NodeClass::kVoid>>
+    auto& asStringEnum(const std::string& profile)
+    {
+        return classify<NodeClass::kStringEnum>();
     }
 
     template<NodeClass CC = C, typename = std::enable_if_t<CC == NodeClass::kVoid>>
@@ -188,6 +216,8 @@ struct ObjectDef : ContainerBase {
     {}
 
     virtual bool isBound() const override { return !std::is_same_v<T, void>; }
+
+    operator bool() const { return isValid(); }
 
     template<
         typename U,

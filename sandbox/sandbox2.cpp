@@ -22,9 +22,14 @@ struct Foo {
 int main()
 {
     auto s = lsn::Schema();
-    {
-        auto& def = s.object("Data").bind<Data>();
+
+    // auto& e = s.stringEnum("Mode").bind<Mode>();
+    // e.value("dark").bind(Mode::kDark);
+    // e.value("light").bind(Mode::kLight);
+
+    if (auto& def = s.object("Data").bind<Data>()) {
         def.key("x").asInt().bind(&Data::legacy, &decltype(Data::legacy)::x);
+        def.key("m").asStringEnum("Mode").bind(&Data::m1);
 
         // auto& def = s.object("Data").bind<Data>();
         // def.key("x").asNumber().bind(&Data::x);
